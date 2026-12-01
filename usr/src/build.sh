@@ -117,6 +117,8 @@ for arg in "$@"; do
     *) if [ -f "$HERE/$arg" ]; then
          # Hugs' text I/O rejects non-ASCII bytes (a few base comments have them): blank them out.
          TMPF=/tmp/hugs-cpphs.$$.$(basename $arg); LC_ALL=C tr '\200-\377' '?' < "$HERE/$arg" > $TMPF
+         # the copy lives in /tmp, so #include "X.hs" must also be searched next to the original
+         ARGS="$ARGS -I$(dirname $HERE/$arg)"
          arg=$TMPF
        fi ;;
   esac
@@ -157,7 +159,11 @@ stage_patches() {
 cpp_inplace() { # <cpphs command> <file>...
   local cmd=$1; shift
   for f in "$@"; do
-    cp $f $f.original && $cmd $f.original > $f && rm $f.original
+    cp $f $f.original && $cmd $f.original > $f 2> $f.err
+    cat $f.err
+    # cpphs only warns when it cannot find an #include: that would silently drop code
+    if grep "Can't find file" $f.err > /dev/null; then echo "cpphs could not resolve an #include in $f"; exit 1; fi
+    rm -f $f.original $f.err
   done
 }
 

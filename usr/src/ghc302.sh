@@ -153,6 +153,7 @@ stage_install() {
       done
       n=libHS$( [ $d = std ] || echo $d ).a; rm -f $n; ar rc $n $objs )
   done
+  G=$T LIBDIR=$L sh $SURVEY/scripts/cbits.sh          # the C half of lib/std (hello used to leave these behind)
   rm -f $T/lib/std/cbits/libHS_cbits.a; ar rc $T/lib/std/cbits/libHS_cbits.a $L/cb/*.o
   # a program through the real driver (hsc -> gcc -> mangler -> ld)
   mkdir -p $W/t && cd $W/t
