@@ -15,11 +15,11 @@ Everything here was found by experiment; nothing is guessed. Where something is 
 | those modules link, with the C parser, into a working `hsc` | **done** | `scripts/link302.sh` -> `/tmp/hsc302`, 2.6 MB |
 | that `hsc` compiles GHC's own `PrelBase.lhs` to STG-C and an interface file | **done** | 803 404-byte `PrelBase.hc`, 67 KB `PrelBase.hi` (`scripts/pb.sh`) |
 | the C parser can be built from *source* (no shipped generated files) | **done** | `scripts/gen-parser.sh`; regenerated `hslexer.c`/`hsparser.tab.c` differ textually from the shipped ones (flex 2.5.4 + bison 1.25 vs the 1998 byacc output), but `hsc` produces byte-identical `PrelBase.hc` and `.hi` with either parser |
-| the rest of `lib/std` compiles with it | **11 of 37, then blocked** | the nhc98-built simplifier is wrong (drops a constructor argument; `scripts/repro-simplifier-bug.sh`) — section 7 |
-| 3.02 runtime system built, a Haskell program linked and run | **not started** | |
-| nhc98-built `hsc` output matches a reference compiler | **not done** | only "plausible STG-C" so far |
+| the libraries compile with it | **done**: std 37/37, exts 13/13, concurrent 7/7, posix 9/9, misc 16/19 | `libbuild.pl`; the earlier simplifier miscompile was an nhc98 renamer bug, fixed by `patches/RenameWhereShadow.patch` — section 7 |
+| 3.02 runtime system built, a Haskell program linked and run | **done** (rts, driver and `.hc`->`.o` stage built in the reference chroot with its gcc 2.7/perl 5.003; Haskell front end = nhc98-built `hsc`) | `scripts/cstage-libs.sh`, `scripts/link-hello.sh`: prints `Hello from nhc98-built GHC 3.02`; `scripts/compile-test-prog.sh`/`link-test-prog.sh`: Integer, Double, sort/nub, derived Show all correct |
+| nhc98-built `hsc` output matches a reference compiler | **partly** | T12 `-ddump-simpl` matches the 2.10-built `hsc`; real programs run correctly; no full `.hc` diff yet |
 | GHC 0.29 (binary) -> 2.05 -> 2.10 chain | **done** (with binaries, see 4) | `chain-0.29/` |
-| 2.10 builds 3.02 | **not tried** | docs say it is what 3.02 requires |
+| 2.10 builds 3.02 `hsc` | **done** | `chain-0.29/build-302-with-210.sh`; the reference used to find the renamer bug |
 
 The decision to target **3.02 and not 0.29** with nhc98 was made on evidence: nhc98 compiled only 5 of 117 modules of 0.29's
 compiler (it is Haskell 1.2 and distributed as `.hc` files, or built with GHC/HBC), but 130 of 144 of 3.02's
@@ -143,46 +143,41 @@ sh scripts/pb.sh          # unlit+cpp PrelBase.lhs, run hsc on it
 -hifile=X.hi -C=X.hc ,-N < X.hs` (options starting with `,` are for the C parser). The driver also edits the
 `_interface_ M 302` header to `_interface_ M <version> 302` (`ghc-iface.lprl`); `libbuild.pl` emulates just that.
 
-## 7. State of `lib/std` and the open bug (end of this session)
+## 7. The simplifier bug: an nhc98 renamer bug (solved)
 
-`libbuild.pl` (unlit, cpp, `hsc`, then the driver's interface post-processing) compiles, **without the simplifier**:
-`PrelBase PrelTup Ix PrelCCall PrelMaybe PrelList Monad PrelST PrelAddr PrelEither PrelBounded` = 11 modules OK.
-`PrelArr` stops there, and everything that imports it (24 modules) is blocked.
+Symptom: with the simplifier the nhc98-built `hsc` dropped constructor arguments (`x : []` became `\x2 -> x : x2`) and looped on
+`PrelArr`. The driver *always* runs the simplifier (`@HsC_minusNoO_flags` in `driver/ghc.lprl`), so there is no way around it.
 
-Why: the real driver *always* runs the simplifier (`@HsC_minusNoO_flags` in `driver/ghc.lprl`:
-`-fsimplify [ -ffloat-lets-exposing-whnf -ffloat-primops-ok -fcase-of-case -fdo-case-elim -freuse-con ... ]`, even without `-O`).
-Without it, `PrelArr`'s unboxed `let n# = ...` stays a `letrec` and the code generator panics (`mkPrimReturnCode: Upd`).
-`libbuild.pl` now passes those flags. **With them the nhc98-built `hsc` is wrong:**
+Root cause (found by building 3.02's `hsc` with the real GHC 2.10 and diffing `-ddump-occur-anal` / `-ddump-simpl-iterations`):
+**nhc98's renamer (`Rename.hs`) renamed function-argument patterns after the `where` bindings were in scope**, so a `where`-bound
+name captured a same-named pattern variable. Haskell 98 says the `where` scope covers only the right-hand side.
+`g x = x + 1 where x = 10` segfaults in nhc98 1.22. `OccurAnal.occAnal`'s `Lam` clause has exactly this shape
+(`occAnal env expr@(Lam (ValBinder binder) body) = ... where (binders, body) = collectValBinders expr`), so every constructor
+unfolding template got an extra lambda.
 
-```
-module T12 where
-import PrelBase
-g :: Int -> [Int]
-g x = let y = x : [] in y
--- hsc ... -fglasgow-exts -fno-implicit-prelude -fsimplify '[' -fmax-simplifier-iterations1 ']' -ddump-simpl
-```
-The desugarer output is right (`y = let ds = [] in (:) x ds`); after the simplifier `y` is
-`\ x2 -> (:) x x2` — **the argument `[]` has been dropped** — and `PrelArr` loops (1.9 GB, no end) in the same pass.
-Other small cases reach `Pattern match failure ... dataReturnConvPrim` / "can't generate code for polymorphic case".
-So: parser, renamer, typechecker, desugarer and a simplifier-free code generator behave; **the simplifier (`simplCore/`) as
-compiled by nhc98 does not**. Suspects, in order: (1) a construct nhc98 evaluates differently from GHC (lazy/irrefutable
-patterns, `where`-shadowing, class-default or `seq`-dependent code) in `Simplify.lhs`/`SimplUtils.lhs`/`SimplEnv.lhs`/`SimplMonad.lhs`;
-(2) something we stubbed or deunboxed in the merged group `Cyc_SimplCase` (see `fixes/`); (3) `OccurAnal`, `CoreUtils`.
+Fixes:
+* `patches/RenameWhereShadow.patch` — the real fix: `renameFun`, `renameDeclAlt`, `renameCaseAlt` rename patterns first.
+  Rebuild nhc98's compiler with it (`hmake -hc=$N/script/nhc98 ... -H64M MainNhc98` in `src/compiler98`) and the 3.02 `hsc`
+  works **without** any workaround. (Not yet re-run: nhc98's own full bootstrap with the patch.)
+* `fixes/OccurAnal.pl` — an equivalent local workaround for an unpatched nhc98; no longer needed with the patch.
+* `fixes/UniqFM.pl` — `shiftR_` must floor like GHC's arithmetic shift (nhc98's `quot` truncates; `Int` is 32 bit). Fidelity fix.
 
-How to find it (not done yet): build the same 3.02 `hsc` with the *real* chain-0.29 GHC 2.10 (`/build/ghc-2.10` in the
-`g029` container) and diff `-ddump-simpl` for T12-sized inputs — a reference to bisect against.
+Library flags: `libbuild.pl` reads `<Mod>_HC_OPTS` from the library Makefile (e.g. `PrelMain` needs `-fno-prune-tydecls`; the
+reference compiler fails identically without it) and writes the C-stage flags (`-#include`, `-monly-N-regs`) to `<Mod>.cflags`.
 
-Other things seen:
-* `deunbox.pl` leaked `PRAGMA_OPEN` text into strings (ordering of placeholder restore) — fixed, but the compiler has not been
-  rebuilt with the fix since; the last built `hsc302` contains debugging traces (`fixes/Cg*.pl` were removed again).
-* `failed to find (optional) interface decl for Ix_sc2` when reading `Ix.hi`: superclass selectors are missing from the interface
-  we wrote; harmless so far, may matter for the simplifier's unfoldings.
+## 7b. Running a program
+
+In the chroot (`g029`, via `chain-0.29/inbo`), after `make` in `ghc/runtime` (`libHSrts.a`, `TopClosure.o`) and `ghc/driver`:
+1. `scripts/cstage-libs.sh` — the 3.02 driver turns each `.hc` into `.o` (gcc `-O` + the evil mangler), using the `.cflags`.
+2. `scripts/link-hello.sh` — compiles `lib/std/cbits/*.c`, links `Hello.o` + the std objects + cbits + `libHSrts` + `-lgmp`.
+Known gaps: `misc/Regex`, `misc/Readline`, Socket need system libs; ~5 cbits files fail on `sigset_t` in `StgMacros.h` under
+the old gcc; exts/concurrent/posix objects are compiled but not yet linked into a test.
 
 ## 8. Next steps, in order
-1. Finish compiling `lib/std` (and `exts`, `concurrent`, `posix`) with the nhc98-built `hsc`.
-2. Regenerate `ParseIface.hs` from `ParseIface.y` with a Happy built from source (remove the last shipped generated input).
-3. Build the 3.02 runtime system (`ghc/runtime`) and compile the `.hc` files with gcc, link a "hello world".
-4. Compare: compile the same library module with the real 2.10-built compiler's front end where the grammar allows,
-   or run the Prelude test-suite, to move from "plausible" to "correct".
-5. Use that 3.02 to build 3.02 itself (fixed point), then 3.03 and later.
-6. Close the seed gaps: flex/bison/gcc/perl from source; i386 on x86_64.
+1. Run nhc98's own bootstrap with `RenameWhereShadow.patch` (check nothing relied on the old behaviour).
+2. Test exts/concurrent/posix programs; fix the `misc` failures and the `sigset_t` cbits.
+3. Make the `.hc` -> `.o` -> link stage a single script not tied to the 2.10 chroot's driver beyond gcc/perl (the mangler).
+4. Regenerate `ParseIface.hs` from `ParseIface.y` with a Happy built from source (remove the last shipped generated input).
+5. Compare against the reference: diff `.hc` from the nhc98-built and 2.10-built `hsc` across the libraries.
+6. Use that 3.02 to build 3.02 itself (fixed point), then 3.03 and later.
+7. Close the seed gaps: flex/bison/gcc/perl from source; i386 on x86_64.

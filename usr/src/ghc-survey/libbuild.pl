@@ -28,7 +28,13 @@ for my $m (keys %src) {
     my %seen;
     while ($t =~ /^import\s+(\{-#\s*SOURCE\s*#-\}\s*)?(?:qualified\s+)?([A-Z]\w*)/mg) { $imp{$m}{$2} = 1 unless $1 || $2 eq 'PrelGHC' }
     my $o = ''; while ($t =~ /\{-#\s*OPTIONS\s+(.*?)#-\}/gs) { $o .= " $1" }
-    $o =~ s/-#include\s+(?:"[^"]*"|<[^>]*>)//g;
+    # flags for the C stage of the driver (-#include, -m*) are not hsc flags: keep them in <M>.cflags
+    my @cf; push @cf, "-#include$1" while $o =~ /-#include\s*("[^"]*"|<[^>]*>)/g;
+    $o =~ s/-#include\s*(?:"[^"]*"|<[^>]*>)//g;
+    # per-module flags from the library Makefile: <Mod>_HC_OPTS += ... (driver-only -m*, -recomp etc. are dropped)
+    if (open MK, "$lib/Makefile") { while (<MK>) { next unless /^(?:\S+\/)?\Q$m\E_HC_OPTS\s*\+?=\s*(.*)/; (my $v = $1) =~ s/'?-\\?#include"[^"]*"'?//g; $v =~ s/\s#.*//; $_ = "x=$v"; /^x=(.*)/; (my $x = $1) =~ s{-m\S+}{}g; $o .= " $x" } close MK }
+    if (open MK2, "$lib/Makefile") { while (<MK2>) { next unless /^(?:\S+\/)?\Q$m\E_HC_OPTS\s*\+?=\s*(.*)/; my $v = $1; push @cf, "-#include$1" while $v =~ /-\\?#include\s*("[^"]*"|<[^>]*>)/g; push @cf, $1 while $v =~ /(-m\S+)/g } close MK2 }
+    open CF, ">$out/$m.cflags"; print CF join("\n", @cf), "\n"; close CF;
     $opts{$m} = $o;
 }
 my (%state, @order);
