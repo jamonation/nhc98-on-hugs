@@ -1,0 +1,51 @@
+diff --git a/usr/src/nhc98-1.22/src/compiler98/Rename.hs b/usr/src/nhc98-1.22/src/compiler98/Rename.hs
+index 40f59c7..45411df 100644
+--- a/usr/src/nhc98-1.22/src/compiler98/Rename.hs
++++ b/usr/src/nhc98-1.22/src/compiler98/Rename.hs
+@@ -467,11 +467,13 @@ renameFun (Fun pats rhs decls') =
+  let decls = groupFun decls'
+  in pushScope >>>
+         mapS0 (bindPat Var) pats >>>
++        mapS renameExp pats >>>= \newpats ->   -- rename the patterns BEFORE the where-bound
++                                                -- names come into scope (Haskell 98: a where
++                                                -- binding shadows an argument of the same name)
+         pushScope >>>
+         bindDecls decls >>>
+         renameDecls decls >>>= \newdecls ->     -- do first, to get infix right
+-    unitS Fun =>>>
+-        mapS renameExp pats =>>>
++    unitS (Fun newpats) =>>>
+         renameRhs rhs =>>>
+         unitS newdecls >>>
+         popScope >>>
+@@ -520,11 +522,11 @@ renameDeclAlt (Alt  pat rhs decls') =
+   let decls = groupFun decls'
+   in mapS (defineVar . snd) (identPat pat)
+      >>>= \_ ->               -- don't need the identifiers here
++     renameExp pat >>>= \newpat ->   -- before the where-bound names are in scope
+      pushScope >>>
+         bindDecls decls >>>   -- bindPat done earlier
+         renameDecls decls >>>= \newdecls->      -- do first, to get infix right
+-     unitS Alt =>>>
+-        renameExp pat =>>>
++     unitS (Alt newpat) =>>>
+         renameRhs rhs =>>>
+         unitS newdecls >>>
+      popScope
+@@ -534,12 +536,14 @@ renameCaseAlt (Alt  pat rhs decls') =
+   let decls = groupFun decls'
+   in pushScope >>>
+         bindPat Var pat >>>
++        renameExp pat >>>= \newpat ->          -- before the where-bound names are in scope
++        pushScope >>>
+         bindDecls decls >>>
+         renameDecls decls >>>= \newdecls->      -- do first, to get infix right
+-    unitS Alt =>>>
+-        renameExp pat =>>>
++    unitS (Alt newpat) =>>>
+         renameRhs rhs =>>>
+         unitS newdecls >>>
++        popScope >>>
+     popScope
+ 
+ 
