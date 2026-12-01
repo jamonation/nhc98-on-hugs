@@ -190,7 +190,10 @@ Hello from GHC 4.02, built by GHC 3.02, built by nhc98
 
 The whole chain, from a Linux x86_64 host and this repository to a working GHC 4.02, is scripted and has a
 copy-and-paste guide: **[BOOTSTRAP.md](../../../BOOTSTRAP.md)** (`fetch-sources.sh`, `mkroot.sh`, `bootstrap.sh`, `verify.sh`).
-@@TIMES@@
+
+Measured in a clean-room run on a 12-core x86_64 server (`bootstrap.sh all`, 87 minutes in all): nhc98 about 59 minutes
+(34 of them the Prelude, compiled by nhc98 interpreted under Hugs), GHC 3.02 about 10 minutes (`hsc` 6, libraries 4), GHC 4.02
+about 18 minutes (the compiler 16). Earlier estimates in this file ("hours") were pessimistic.
 
 ## 10. Things that cost time, for the next person
 

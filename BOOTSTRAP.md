@@ -14,8 +14,9 @@ Every block starts with a prompt that says where to type it:
 
 ## 0. What you need
 
-* A Linux **x86_64** host with IA32 emulation (any ordinary distribution kernel), root access, about 10 GB of
-  disk, 4 GB of RAM (the GHC 4.02 libraries need about 2 GB per compile), and a few hours.
+* A Linux **x86_64** host with IA32 emulation (any ordinary distribution kernel), root access, about 5 GB of
+  disk (the root and all build trees measured well under 2 GB), 4 GB of RAM (the GHC 4.02 libraries need about 2 GB per
+  compile), and about 1.5 hours (87 minutes measured on a 12-core server; one core is slower but the work is mostly serial).
   `bootstrap.sh` prints a warning if the root has under 2 GB. arm64 and Apple Silicon hosts would have to run
   Woody under QEMU user-mode emulation: untested, and much slower.
 * `git`, `curl`, `tar`, and either `debootstrap` or Docker.
@@ -50,7 +51,21 @@ host$ bash usr/src/fetch-sources.sh ~/nhc-src
 You should see:
 
 ```
-@@FETCH@@
+fetch ghc-3.02-src.tar.gz
+fetch ghc-4.02-src.tar.gz
+fetch gcc272.deb
+fetch hugs98-plus-Sep2006.tar.gz
+fetch nhc98src-1.22.tar.gz
+build happy-1.6.tar.gz from git d6cc549548f30a0f4100d0041dc75fc48d7f6d1e
+== hashes
+ghc-3.02-src.tar.gz: OK
+ghc-4.02-src.tar.gz: OK
+gcc272.deb: OK
+hugs98-plus-Sep2006.tar.gz: OK
+nhc98src-1.22.tar.gz: OK
+(the same five again, for MD5SUMS)
+== repo trees are pristine
+OK: all inputs fetched into /home/you/nhc-src and the repo trees match the tarballs
 ```
 
 ## 2. Make the Woody root
@@ -82,7 +97,12 @@ woody# cd /usr/src && ls
 You should see, in `/usr/src`:
 
 ```
-@@LS@@
+MD5SUMS               ghc-3.02-src.tar.gz   happy-1.6.tar.gz            nhc98-1.22
+SHA256SUMS            ghc-4.02-src.tar.gz   hugs98-plus-Sep2006         nhc98src-1.22.tar.gz
+bootstrap.sh          ghc-survey            hugs98-plus-Sep2006.tar.gz  patches
+build.sh              ghc302.sh             mkroot.sh                   tools
+fetch-sources.sh      ghc402.sh             verify.sh
+gcc272.deb
 ```
 
 If `mkroot.sh` says `this host cannot run i386 binaries`, your kernel has no IA32 emulation (or the host is not x86):
@@ -102,7 +122,34 @@ touches `/usr/src/stamps/<script>.<stage>` and records its seconds in `/usr/src/
 stamp is skipped, so after any failure you fix the cause and type the same line again. Each part ends with a check
 (`verify.sh`): you should see `PASS nhc98: ...` and then `PASS ghc302: ...`.
 
-@@PARTA_OUT@@
+```
+inputs: md5 ok
+[build scrub] done in 1s
+[build hugs] done in 72s
+PASS scrubbed: no shipped compiled code left; Hugs parser.c regenerated; hugs evaluates 1+1
+[build runtime] done in 2s
+  ...
+[build prelude] done in 2053s
+[build hmake] done in 100s
+[build compiler] done in 677s
+[build base] done in 324s
+[build selfhost] done in 270s
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+...
+[ghc302 hsc] done in 342s
+[ghc302 libs] done in 245s
+  ...
+NOTE ghc302: canary program built with gcc version 2.95.4 20011002 (Debian prerelease) printed: 500000
+PASS ghc302: install program, GC-heavy program (gcc 2.7)
+```
+
+Measured on a 12-core x86_64 server (32 GB RAM) in a Docker container: **nhc98 about 59 minutes** (the Prelude, compiled by
+Hugs-interpreted nhc98, is 34 of them), **GHC 3.02 about 10 minutes**, GHC 4.02 about 18 minutes (below).
+Part A and B together: 87 minutes (`bootstrap.sh all`).
+
+(The `NOTE` line is informational. The old gcc 2.95 bug lives in the runtime and library objects built with it; a program
+module compiled with 2.95 against our gcc-2.7-built runtime still runs, so the canary cannot catch it.
+What the GC-heavy program does catch is a broken 2.7-built runtime.)
 
 To watch from a second shell: `tail -f /usr/src/logs/timings`.
 
@@ -168,7 +215,11 @@ produced, stage 2 by stage 1, and the two must be byte-identical (a fixpoint). T
 both in exactly 3 bytes, the default heap size embedded by the stock build flags, which Hugs cannot take; the stage
 reports that number. `verify.sh nhc98` repeats the comparison.
 
-@@VERIFY_NHC98@@
+You should see:
+
+```
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+```
 
 **GHC 3.02 (`ghc302.sh`)**
 
@@ -208,7 +259,12 @@ woody# bash verify.sh ghc302
 `install` makes the in-tree 3.02 usable (`ghc -o t Main.hs`) and runs a first program. `hello` links Hello by hand.
 `verify.sh ghc302` compiles three programs with the driver, including one that exercises the garbage collector.
 
-@@VERIFY_302@@
+You should see:
+
+```
+NOTE ghc302: canary program built with gcc version 2.95.4 20011002 (Debian prerelease) printed: 500000
+PASS ghc302: install program, GC-heavy program (gcc 2.7)
+```
 
 ## Part B: GHC 3.02 to GHC 4.02
 
@@ -221,7 +277,19 @@ woody# bash bootstrap.sh ghc402
 
 You should see `PASS ghc402: ...`.
 
-@@PARTB_OUT@@
+```
+[ghc402 unpack] done in 0s
+[ghc402 scrub] done in 0s
+[ghc402 config] done in 2s
+[ghc402 happy] done in 50s
+[ghc402 compiler] done in 943s
+[ghc402 rts] done in 3s
+[ghc402 libs] done in 61s
+[ghc402 hello] done in 0s
+PASS ghc402: GHC 4.02 compiles and runs a program
+```
+
+Part B took about 18 minutes (the 4.02 compiler, built by our 3.02, is 16 of them).
 
 (`bash bootstrap.sh all` runs Part A and Part B in one go.)
 
@@ -256,7 +324,14 @@ woody# bash verify.sh ghc402
 ```
 `hello` compiles and runs a program with the 4.02 driver. You should see:
 
-@@VERIFY_402@@
+```
+Hello from GHC 4.02, built by GHC 3.02, built by nhc98
+([1,3,3,5,9],[A,B 3])
+(15511210043330985984000000,705082704)
+PASS ghc402: GHC 4.02 compiles and runs a program
+```
+
+(`705082704` is `sum [1..100000]` in 32-bit `Int`.) That is the end of the chain.
 
 ## Troubleshooting
 
@@ -273,7 +348,10 @@ woody# bash verify.sh ghc402
 | `make: ... /lib/ix86-Linux/config: No such file` in a 3.02 stage | the 4.02 `uname` shim is in `/usr/local/bin` and nhc98 now thinks it is `ix86` | only after a 4.02 run: `rm /usr/local/bin/uname` before rerunning 3.02 stages |
 | `WARNING: GHC 4.02's libraries need ~2 GB` | little RAM | add swap or RAM; with too little, `compiler`/`libs` die with `out of memory` |
 | a stage failed | | `bootstrap.sh` prints the log's last 20 lines. Fix the cause, run the same `bash bootstrap.sh PART` again: stamped stages are skipped |
-@@TROUBLE@@
+| `mv: cannot overwrite directory ../hugsdir/programs/cpphs` while building Hugs | Hugs' own packaging step is not rerunnable over a finished tree | `build.sh hugs` now starts with `make distclean`; just rerun the stage |
+| `Hunk #1 FAILED` from `build.sh patches` | you ran `patches` again *after* `preprocess` rewrote a patched file in place | do not rerun it by hand; `bootstrap.sh` skips stamped stages. To redo from the start, use a fresh root |
+| `FAIL: stage 1 and stage 2 differ` from `selfhost` | the native compiler is not a fixpoint: a real bug, or a changed source between the two rounds | keep `/usr/src/logs/build.selfhost.log` and compare `nhc98comp.stage1` with `nhc98comp` (`cmp -l`) |
+| `FAIL PosixTTY`, `FAIL Readline`, `FAIL Regex` in the logs | expected: they need system libraries or more heap than the build gives them; the chain does not use them | none |
 
 ## Woody quirks for people editing the scripts
 
@@ -282,6 +360,8 @@ Everything that runs inside the root must work with Woody's tools:
 * bash 2.05: no `arr+=(x)`, no `[[ =~ ]]`, no `set -o pipefail`, no `${v,,}`, no `mapfile`.
 * GNU sed 3.02 has no `-i` (use the `sedi` helper in `build.sh`); grep 2.4 has no `-o` or `--include`; find 4.1 has no
   `-delete`; tar 1.13 has no `--strip-components`; there is no `timeout`, `sha256sum`, `file` or `ps`. `md5sum` exists.
+* Hugs searches the current directory, so `hugs-nhc` and `hugs-cpphs` run from `/` when building libraries (relative paths made
+  absolute), but not for the prelude build, whose Makefiles pass relative `-P` and `-o` paths.
 * Quoting through `ssh`, `docker exec` and `sh -c` mangles `$`, `\` and `&&`: write a script file and run that.
 * Run `bash usr/src/tools/woody-lint.sh FILE...` (on the host) before committing a script that runs in the root. It
   prints `FILE:LINE: <construct>` and exits 1 for each non-Woody construct. Add `# woody-lint: host` to a line that
