@@ -44,6 +44,9 @@ stage_hugs() {
     patch -p0 < $PATCHES/hugs-bigger-limits.patch
   fi
   cd $HUGSSRC
+  # a rerun over a half-built or finished tree fails in Hugs' own packaging step ("mv: cannot
+  # overwrite directory ../hugsdir/programs/cpphs"), so start from a clean tree
+  if [ -f Makefile ]; then make distclean > /dev/null 2>&1 || true; fi
   ./configure --prefix=/usr
   grep -E '^YACC' src/Makefile
   make -j"${JOBS}"
@@ -142,7 +145,11 @@ stage_patches() {
   log "apply the nhc98 patches (CTypes split, NonStdTrace workaround, renamer where-scoping fix)"
   cd $NHCDIR
   for p in CTypes NHCBackend.hs NonStdTraceBootstrap.hs LexicalRCurl RenameWhereShadow; do
-    patch -p1 < $PATCHES/$p.patch
+    if patch -p1 -R --dry-run -s < $PATCHES/$p.patch >/dev/null 2>&1; then
+      echo "already applied: $p"
+    else
+      patch -p1 < $PATCHES/$p.patch
+    fi
   done
 }
 
@@ -222,6 +229,7 @@ lib() { # <pkg> <modules> <dirs> <search flags> <extra flags>
   local pkg=$1 srcs=$2 dirs=$3 search=$4 extra=$5
   log "library $pkg"
   ( cd $NHCDIR/src/libraries/$pkg && \
+    find . -name '*.hi' -exec rm -f {} \; && \
     NHC98COMP=$NHCDIR/hugs-nhc make -j1 -f ../Makefile.cabal CABALPARSE=true THISPKG=$pkg \
       SRCS="$srcs" DIRS="$dirs" LOCATION= SEARCH="$search" EXTRA_H_FLAGS="$extra" \
       EXTRA_C_FLAGS="" SRCS_C="" CINCLUDES="" )
@@ -242,7 +250,11 @@ SCRIPT
 
 stage_base() {
   log "build the base library (Data.*, Control.*, System.* ...) under Hugs"
+  # start clean: a stale .hi or object from an earlier, failed run breaks the rerun
+  rm -rf $NHCDIR/build/$MACHINE/obj/libraries/base
+  rm -f $LIB/libHSbase.a
   cd $NHCDIR/src/libraries/base
+  find . -name '*.hi' -exec rm -f {} \;
   NHC98COMP=$NHCDIR/hugs-nhc make -j1 -f Makefile.nhc98 HC=$NHCDIR/script/nhc98
   ls -l $LIB/libHSbase.a
 }
@@ -273,7 +285,12 @@ stage_selfhost() {
   # native nhc98comp needs a bigger heap than its 400KB default
   env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98 \
     HMAKE="$NHCDIR/script/hmake +RTS -H64M -K8M -RTS"   # hmake itself needs more than the default 400KB heap
-  cmp $LIB/nhc98comp $LIB/nhc98comp.hugs && log "FIXPOINT: native-built compiler is byte-identical to the Hugs-built one"
+  [ -s $LIB/nhc98comp ] && [ -s $LIB/nhc98comp.hugs ] || { log "FAIL: nhc98comp or nhc98comp.hugs is missing"; exit 1; }
+  if cmp $LIB/nhc98comp $LIB/nhc98comp.hugs; then
+    log "FIXPOINT: native-built compiler is byte-identical to the Hugs-built one"
+  else
+    log "FAIL: native-built nhc98comp differs from the Hugs-built one"; exit 1
+  fi
 }
 
 for stage in "$@"; do "stage_$stage"; done
