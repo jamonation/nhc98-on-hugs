@@ -82,7 +82,7 @@ stage_compiler() {
   log "the 4.02 compiler (hsc), compiled by our 3.02"
   cd $W/glafp-utils && make boot all > $LOG/g402.log 2>&1
   cd $W/ghc
-  for d in utils includes driver; do ( cd $d && make boot all ) > $LOG/$d402.log 2>&1; done
+  for d in utils includes driver; do ( cd $d && make boot all ) > $LOG/${d}402.log 2>&1; done
   ( cd utils && make -C unlit all && make -C hscpp all ) > $LOG/utils402.log 2>&1   # -cpp needs hscpp
   make boot > $LOG/boot402.log 2>&1
   cd compiler && make -k all > $LOG/c402.log 2>&1

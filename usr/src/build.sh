@@ -94,7 +94,11 @@ for arg in "$@"; do
         ARGS="${ARGS} $arg"
     fi
 done
-cd /
+# Only the library builds (cwd below src/libraries) need to run from /; the prelude, hmake and
+# compiler98 builds pass relative -P and -o paths that are only valid in the directory they ran in.
+case $HERE in
+  */src/libraries/*) cd / ;;
+esac
 
 # The compiler is big: it needs a large Hugs heap and a deep C stack.
 # (Hugs itself was rebuilt with larger NUM_STACK etc.: see hugs-bigger-limits.patch)
