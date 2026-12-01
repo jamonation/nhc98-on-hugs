@@ -39,7 +39,7 @@ here, are listed once, up front:
 | hand-written `ghc/rts/*.hc` in 4.02 (6 files) | in 4.x these are hand-written C-- with STG macros (each carries a "The GHC Team" header), not compiler output; `ghc402.sh scrub` lists them as `KEEP` |
 | source tarballs | `ghc-3.02-src.tar.gz` `d4a10cc2…ab2`, `ghc-4.02-src.tar.gz` `29e35491…d95`, Happy 1.6 = git commit `d6cc549` (1998-08-27) | pinned by hash/commit |
 
-A *reference* chain also exists (GHC 0.29 binary → 2.05 → 2.10, in a libc5 Debian 1.3 chroot; `chain-0.29/`).
+A *reference* chain also exists (the GHC 0.29 binary builds 2.10, which builds 3.02, in a libc5 Debian 1.3 chroot; `chain-0.29/`; 0.29 also built 2.05 as an early test).
 It is **not** part of the bootstrap. We built it only to have a known-good GHC to compare against, and that
 comparison is how the hardest bug (section 4) was found.
 
@@ -66,8 +66,10 @@ Things that were not obvious and are now in the script:
   * `LexicalRCurl`: the layout algorithm lacks the `parse-error(t)` rule for an explicit `}`; GHC's sources need it.
   * `RenameWhereShadow`: see section 4. This one is a real nhc98 bug.
 
-Result: `nhc98comp` built by Hugs → rebuilt by itself → rebuilt again. The last two binaries are **byte-identical**
-(checked after applying both patches, so the patched compiler is a fixed point).
+Result: `nhc98comp` built by Hugs (stage 0) → stage 1 built by stage 0 → stage 2 built by stage 1. Stages 1 and 2 are
+**byte-identical** (a real fixed point, with both patches applied); stage 0 differs from them in 3 bytes, the embedded default
+heap size. (An earlier version of the `selfhost` check compared the Hugs-built compiler with itself; the clean-room run found
+and fixed that.)
 
 ## 3. nhc98 → GHC 3.02's compiler (`ghc302.sh`, `ghc-survey/`)
 
@@ -126,7 +128,8 @@ workaround for an unpatched nhc98. This is a bug in a compiler people still occa
   (`_interface_ M 1 302`, "1 " before each declaration). It reads per-module flags from the library `Makefile`
   (`PrelMain` needs `-fno-prune-tydecls`; the reference compiler fails the same way without it) and keeps the flags for the
   C stage (`-#include`, `-monly-2-regs`) in `<Mod>.cflags`.
-* **Results:** `std` 37/37, `exts` 13/13, `concurrent` 7/7, `posix` 9/9, `misc` 16/19 (Socket needs `posix` built first).
+* **Results (clean-room run, order std exts concurrent posix misc):** `std` 37/37, `exts` 13/13, `concurrent` 7/7, `posix` 1/9
+  (`PosixUtil` needs `PackedString` from `misc`, and blocks the other seven), `misc` 16/19. None of `posix` is needed by the chain.
 * The 3.02 **runtime and driver are plain C and perl** and build natively in Woody with one change
   (`struct sigcontext_struct` → `struct sigcontext`, because of glibc 2.2). The driver then turns `.hc` into objects with
   gcc and the perl "evil mangler" and links.

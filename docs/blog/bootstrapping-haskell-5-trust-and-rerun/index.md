@@ -59,8 +59,9 @@ byte-identical compilers.
 You'll need:
 - a Linux x86-64 machine that can run 32-bit programs (most can)
 - root, or Docker
-- [TK: disk] of disk and [TK: RAM] of memory
-- some patience: most of the time goes on Hugs interpreting nhc98. [TK: total time from logs/timings.]
+- a few gigabytes of disk (the finished Woody root is only about 230 MB) and 4 GB of memory
+- about an hour and a half. On a modern server the whole chain took 87 minutes, and most of that is Hugs
+  interpreting nhc98.
 
 The [repository](https://github.com/jamonation/nhc98-on-hugs) has a full copy-and-paste guide,
 [`BOOTSTRAP.md`](https://github.com/jamonation/nhc98-on-hugs/blob/main/BOOTSTRAP.md). It covers a Docker route,
@@ -77,16 +78,23 @@ host$ sudo chroot /srv/woody /bin/bash
 ```bash
 # inside Woody
 woody# cd /usr/src
-woody# bash bootstrap.sh nhc98     # Hugs -> nhc98            [TK: time]
-woody# bash bootstrap.sh ghc302    # nhc98 -> GHC 3.02        [TK: time]
-woody# bash bootstrap.sh ghc402    # GHC 3.02 -> GHC 4.02     [TK: time]
+woody# bash bootstrap.sh nhc98     # Hugs -> nhc98            (about 59 minutes)
+woody# bash bootstrap.sh ghc302    # nhc98 -> GHC 3.02        (about 10 minutes)
+woody# bash bootstrap.sh ghc402    # GHC 3.02 -> GHC 4.02     (about 18 minutes)
 ```
 
 Each part ends by running `verify.sh`, which compiles real programs and checks their output, including the
 garbage-collection test from [part 4](../bootstrapping-haskell-4-ghc-402/). If a stage fails, fix the cause and run
 the same command again; finished stages are skipped.
 
-[TK: the PASS lines from the clean-room run.]
+This is what the last run printed, in a brand-new Woody root, start to finish:
+
+```
+PASS scrubbed: no shipped compiled code left; Hugs parser.c regenerated; hugs evaluates 1+1
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+PASS ghc302: install program, GC-heavy program (gcc 2.7)
+PASS ghc402: GHC 4.02 compiles and runs a program
+```
 
 
 ## What's next

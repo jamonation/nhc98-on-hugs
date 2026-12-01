@@ -26,9 +26,9 @@ since the 1990s.
 A compiler on its own is only one piece of GHC. There are also libraries, a runtime system that manages memory and
 threads, and a driver program that runs everything in the right order.
 
-**Libraries.** Our `hsc` compiled GHC 3.02's standard libraries almost completely. That's all 37 of the standard
-modules, all of the extensions, concurrency and POSIX libraries, and 16 of the 19 miscellaneous ones. The missing
-three need extra system libraries or an awkward build order, and nothing later depends on them.
+**Libraries.** Our `hsc` compiled everything GHC 3.02's libraries need for the chain: all 37 standard modules, all 13
+extension modules, all 7 for concurrency, and 16 of the 19 miscellaneous ones. Most of the POSIX library doesn't build in
+this order (one module needs a library that's compiled later), and nothing later depends on it.
 
 **Runtime and driver.** These are plain C and Perl, so Woody builds them natively. One change was needed: newer
 glibc renamed a structure (`struct sigcontext_struct` became `struct sigcontext`).
@@ -66,7 +66,7 @@ on the `PATH` whenever the GHC driver compiles C. Everything else keeps using GC
 | Hugs, nhc98's runtime, GHC 3.02's C parser | GHC 3.02's runtime, and everything the GHC 3.02 and 4.02 drivers compile |
 
 After that, programs built by GHC 3.02 garbage-collect like they're supposed to. There's now a test for this: a
-small program that has to garbage-collect over and over in a 4 MB heap. It fails if the wrong GCC ever sneaks back in.
+small program that has to garbage-collect over and over in a 4 MB heap, run at the end of every build.
 
 This is also the same lesson rekado hit in 2017, from the other side. Old compilers make assumptions about the C
 compiler underneath them. Give them the C compiler they expected.

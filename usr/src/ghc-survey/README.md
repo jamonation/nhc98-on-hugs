@@ -31,10 +31,10 @@ Not yet linked in the hello test: `exts`/`concurrent`/`posix`/`misc` objects (th
 | those modules link, with the C parser, into a working `hsc` | **done** | `scripts/link302.sh` -> `/tmp/hsc302`, 2.6 MB |
 | that `hsc` compiles GHC's own `PrelBase.lhs` to STG-C and an interface file | **done** | 803 404-byte `PrelBase.hc`, 67 KB `PrelBase.hi` (`scripts/pb.sh`) |
 | the C parser can be built from *source* (no shipped generated files) | **done** | `scripts/gen-parser.sh`; regenerated `hslexer.c`/`hsparser.tab.c` differ textually from the shipped ones (flex 2.5.4 + bison 1.25 vs the 1998 byacc output), but `hsc` produces byte-identical `PrelBase.hc` and `.hi` with either parser |
-| the libraries compile with it | **done**: std 37/37, exts 13/13, concurrent 7/7, posix 9/9, misc 16/19 | `libbuild.pl`; the earlier simplifier miscompile was an nhc98 renamer bug, fixed by `patches/RenameWhereShadow.patch` — section 7 |
+| the libraries compile with it | **done**: std 37/37, exts 13/13, concurrent 7/7, posix 9/9 when `misc` is built first (1/9 in the clean-room order: `PosixUtil` needs `misc`'s `PackedString`), misc 16/19 | `libbuild.pl`; the earlier simplifier miscompile was an nhc98 renamer bug, fixed by `patches/RenameWhereShadow.patch` — section 7 |
 | 3.02 runtime system built, a Haskell program linked and run | **done** (rts, driver and `.hc`->`.o` stage built in the reference chroot with its gcc 2.7/perl 5.003; Haskell front end = nhc98-built `hsc`) | `scripts/cstage-libs.sh`, `scripts/link-hello.sh`: prints `Hello from nhc98-built GHC 3.02`; `scripts/compile-test-prog.sh`/`link-test-prog.sh`: Integer, Double, sort/nub, derived Show all correct |
 | nhc98-built `hsc` output matches a reference compiler | **partly** | T12 `-ddump-simpl` matches the 2.10-built `hsc`; real programs run correctly; no full `.hc` diff yet |
-| GHC 0.29 (binary) -> 2.05 -> 2.10 chain | **done** (with binaries, see 4) | `chain-0.29/` |
+| GHC 0.29 (binary) -> 2.05 and 2.10 (both built by 0.29); 2.10 -> 3.02 | **done** (with binaries, see 4) | `chain-0.29/` |
 | 2.10 builds 3.02 `hsc` | **done** | `chain-0.29/build-302-with-210.sh`; the reference used to find the renamer bug |
 
 The decision to target **3.02 and not 0.29** with nhc98 was made on evidence: nhc98 compiled only 5 of 117 modules of 0.29's
@@ -74,10 +74,10 @@ shims/UgenUtil.hs  replacement for compiler/parser/UgenUtil.lhs (peekCString ins
 hspglue.c          prog_argc/prog_argv (GHC RTS) <- Argc/Argv (nhc98 RTS) for the C parser's hspmain()
 libbuild.pl        compile lib/std with the nhc98-built hsc, in import order
 scripts/           the driver scripts that were run by hand (paths are those of the build containers)
-chain-0.29/        GHC 0.29 binary -> 2.05 -> 2.10 in a libc5 chroot
+chain-0.29/        GHC 0.29 binary -> 2.05 and 2.10 (2.10 -> 3.02) in a libc5 chroot
 ```
 
-## 4. The reference chain: GHC 0.29 binary -> 2.05 -> 2.10  (`chain-0.29/`)
+## 4. The reference chain: GHC 0.29 binary -> 2.05 and 2.10  (`chain-0.29/`)
 
 Goal: show a documented path from the oldest GHC upward, with the *real* compilers, not just nhc98's.
 

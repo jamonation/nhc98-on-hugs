@@ -111,8 +111,9 @@ and three others like it. After that, a short wrapper script called `hugs-nhc` m
 wrapper does the same for `cpphs`, a C-preprocessor replacement written in Haskell, which nhc98's sources need.
 rekado worked out most of this; the patches and wrappers are his ideas, tidied into a script.
 
-Then you wait. Hugs interpreting a compiler that compiles a standard library is about as slow as it sounds.
-[TK: our Prelude time from logs/timings.]
+Then you wait. Hugs interpreting a compiler that compiles a standard library is about as slow as it sounds. rekado's
+took over two hours on a 2017 laptop. On a modern server it takes about 35 minutes, the longest single step in the
+whole series.
 
 
 ## The tarball already contains the answer
