@@ -1,0 +1,286 @@
+# Bootstrapping GHC 4.02 from Hugs: copy-and-paste guide
+
+You start with a Linux x86 machine, this repository and the internet. You end with a working nhc98, then a
+working GHC 3.02 (compiled by that nhc98), then a working GHC 4.02 (compiled by that 3.02). No GHC binary is
+involved at any point. Every command below is run exactly as written in a clean room (`woodyclean`) by the person
+who wrote this guide; the "you should see" blocks are copied from that run.
+
+Background and the story of the bugs: [`usr/src/ghc-survey/WRITEUP.md`](usr/src/ghc-survey/WRITEUP.md).
+
+Every block starts with a prompt that says where to type it:
+
+* `host$` is your own Linux machine.
+* `woody#` is inside the Debian Woody root (a 2002 userland: old tools, see "Woody quirks" at the end).
+
+## 0. What you need
+
+* A Linux **x86_64** host with IA32 emulation (any ordinary distribution kernel), root access, about 10 GB of
+  disk, 4 GB of RAM (the GHC 4.02 libraries need about 2 GB per compile), and a few hours.
+  `bootstrap.sh` prints a warning if the root has under 2 GB. arm64 and Apple Silicon hosts would have to run
+  Woody under QEMU user-mode emulation: untested, and much slower.
+* `git`, `curl`, `tar`, and either `debootstrap` or Docker.
+* Not under `/tmp` on many systems: the Woody root must live on a filesystem that is not mounted `nodev` or
+  `noexec` (debootstrap refuses otherwise). `/var/tmp` or your home directory are fine.
+
+What is *not* built from source, honestly (the "seeds"):
+
+| Seed | Why it is acceptable here |
+|---|---|
+| Debian Woody (3.0) i386 userland: gcc 2.95, perl 5.6, bash 2.05, binutils, flex, bison, make | distribution packages from `archive.debian.org`, not bootstrapped from nothing; replacing them (live-bootstrap style) is out of scope |
+| Debian potato `gcc272` 2.7.2.3 (`.deb`) | GHC 3.x/4.x's C output only works with gcc 2.7 (see Troubleshooting); building it from source is a planned follow-up |
+| Hugs98 (Sep 2006), built from C source | the interpreter that starts nhc98. Its `parser.c` is regenerated with bison; the `configure` scripts shipped in the tarballs are autoconf output |
+| GHC 3.02's shipped `compiler/rename/ParseIface.hs` | Happy output; 3.02 has no Happy available. 4.02 does not ship it: there we build Happy 1.6 ourselves |
+| Happy 1.6's `src/Parser.hs` | Happy-generated, as Happy's own parser has always been |
+
+Everything else that ships *generated or compiled* inside a source tarball is deleted by a `scrub` stage before
+anything is built: 1101 `.hc` files and 131 `.o`/`.a` files in nhc98 and Hugs' `parser.c`, the lexer and parser
+C files in GHC 3.02 and 4.02.
+
+## 1. Get the sources
+
+`fetch-sources.sh` downloads the six inputs, builds `happy-1.6.tar.gz` from a pinned git tree, checks every
+hash against `usr/src/SHA256SUMS` and `usr/src/MD5SUMS`, and proves that the repository's unpacked nhc98 and Hugs
+trees are identical to their tarballs.
+
+```
+host$ git clone https://github.com/jamonation/nhc98-on-hugs && cd nhc98-on-hugs
+host$ bash usr/src/fetch-sources.sh ~/nhc-src
+```
+
+You should see:
+
+```
+@@FETCH@@
+```
+
+## 2. Make the Woody root
+
+Pick **one** of the two routes. Both end with a shell inside the root, in `/usr/src`.
+
+### Route A: chroot (the host has `debootstrap`)
+
+```
+host$ sudo bash usr/src/mkroot.sh /srv/woody ~/nhc-src
+host$ sudo mount -t proc proc /srv/woody/proc
+host$ sudo chroot /srv/woody /bin/bash
+woody# cd /usr/src && ls
+```
+
+### Route B: Docker (no debootstrap on the host)
+
+`mkroot.sh` runs inside a privileged Debian container, then you import the root as an image.
+
+```
+host$ sudo mkdir -p /var/tmp/woody-root
+host$ sudo docker run --rm --privileged -e MKROOT_IN_DOCKER=1 -v "$PWD":/repo \
+        -v ~/nhc-src:/dl -v /var/tmp/woody-root:/root-out debian:bookworm bash /repo/usr/src/mkroot.sh /root-out /dl
+host$ sudo tar --numeric-owner -C /var/tmp/woody-root -c . | docker import -c 'CMD ["/bin/bash"]' - woody-bootstrap:clean
+host$ docker run -it --name woody woody-bootstrap:clean
+woody# cd /usr/src && ls
+```
+
+You should see, in `/usr/src`:
+
+```
+@@LS@@
+```
+
+If `mkroot.sh` says `this host cannot run i386 binaries`, your kernel has no IA32 emulation (or the host is not x86):
+see Troubleshooting.
+
+## Part A: Hugs to GHC 3.02
+
+### A1. The one-liner
+
+```
+woody# cd /usr/src
+woody# bash bootstrap.sh nhc98 && bash bootstrap.sh ghc302
+```
+
+This runs every stage below in order. Each stage writes `/usr/src/logs/<script>.<stage>.log`; on success it
+touches `/usr/src/stamps/<script>.<stage>` and records its seconds in `/usr/src/logs/timings`. A stage with a
+stamp is skipped, so after any failure you fix the cause and type the same line again. Each part ends with a check
+(`verify.sh`): you should see `PASS nhc98: ...` and then `PASS ghc302: ...`.
+
+@@PARTA_OUT@@
+
+To watch from a second shell: `tail -f /usr/src/logs/timings`.
+
+### A2. The same thing, stage by stage
+
+Use this to understand what happens, or to rerun one stage. Each command is what `bootstrap.sh` runs for that stage
+(`bash build.sh STAGE` writes to your terminal instead of a log). Stages of one script must run in this order.
+
+**nhc98 (`build.sh`)**
+
+```
+woody# bash build.sh scrub
+```
+`scrub`: deletes everything compiled that ships in the tarballs: nhc98's 1101 `.hc` files (the compiler, Prelude and
+libraries as bytecode-in-C: keeping them would mean building nhc98 from its own binary, with Hugs never involved), its
+`.o`/`.a` files, and Hugs' generated `parser.c`.
+
+```
+woody# bash build.sh hugs
+woody# bash verify.sh scrubbed
+```
+`hugs`: patches Hugs' compile-time limits (`patches/hugs-bigger-limits.patch`: it must interpret a whole compiler),
+builds and installs it, and regenerates `parser.c` with Woody's `bison -y`. `verify.sh scrubbed` proves no shipped
+compiled file survived and `hugs` works.
+
+```
+woody# bash build.sh runtime wrappers patches
+```
+`runtime` configures nhc98 and builds its C runtime (without `-m32`: gcc 2.95 does not know it). `wrappers` writes
+`hugs-nhc`, `hugs-cpphs` and `hugs-greencard`: scripts that run nhc98's compiler, cpphs and GreenCard *interpreted
+by Hugs*. `patches` applies five patches to nhc98 itself, including `LexicalRCurl` and `RenameWhereShadow` (an nhc98
+renamer bug that later miscompiled GHC's simplifier). Rerunning it prints `already applied: ...`.
+
+```
+woody# bash build.sh preprocess script
+```
+`preprocess` runs GreenCard, `GcodeLowC` and the `filepath` sources through cpphs once, in place. `script` points
+nhc98's driver script at the Hugs-based helpers.
+
+```
+woody# bash build.sh prelude
+```
+`prelude`: the slow one (hours). nhc98's compiler, interpreted by Hugs, compiles nhc98's own Prelude to native code.
+
+```
+woody# bash build.sh hmake hmakerc compiler
+```
+`hmake` builds the build tool with that Prelude; `hmakerc` configures it; `compiler` compiles nhc98's compiler
+with itself, still interpreted by Hugs (its final link fails until the libraries exist: expected).
+
+```
+woody# bash build.sh hsc2hs base libs link
+```
+`hsc2hs` is run under Hugs (a compiled one needs `base`, and `base` needs it). `base` and `libs` build the libraries;
+`link` produces the first native `nhc98comp`.
+
+```
+woody# bash build.sh selfhost
+woody# bash verify.sh nhc98
+```
+`selfhost` rebuilds the compiler with the native `nhc98comp` (no Hugs) and requires the result to be byte-identical
+to the Hugs-built one: a fixpoint. `verify.sh nhc98` repeats that comparison.
+
+@@VERIFY_NHC98@@
+
+**GHC 3.02 (`ghc302.sh`)**
+
+```
+woody# bash ghc302.sh gcc27 unpack scrub
+```
+`gcc27` installs potato's gcc 2.7.2.3 next to gcc 2.95, behind a `gcc` shim in `/opt/gcc27bin`; only the stages
+that compile what GHC's driver produces put that directory first in `PATH`. `unpack` extracts GHC 3.02 (and refuses
+to run over an existing tree). `scrub` deletes the lexer and parser C files that ship in the tarball.
+
+```
+woody# bash ghc302.sh tools parser glue
+```
+`tools` installs a stand-in `happy` (GHC's `configure` insists on one) and checks for flex and bison. `parser` builds
+`ugen`, the C lexer and the C parser from their flex/bison sources. `glue` turns ugen's output (which uses GHC's
+`_ccall_`) into nhc98 foreign imports with `ugen2ffi.pl` and adds the shims in `ghc-survey/shims/`.
+
+```
+woody# bash ghc302.sh cpphs hsc
+```
+`cpphs` builds a native cpphs. `hsc` compiles GHC 3.02's compiler (`hsc`) **with nhc98**: `depbuild.pl` preprocesses
+every module (`deunbox.pl` rewrites GHC's unboxed `Int#` syntax into Haskell 98; `fixes/<Module>.pl` are small perl
+`s///` patches for nhc98 language gaps), merges import cycles into one module each, and compiles them in order.
+(Long: about an hour.)
+
+```
+woody# bash ghc302.sh libs rts cstage
+```
+`libs` compiles GHC's libraries to `.hc` with that `hsc`. `rts` builds the runtime system and the perl driver
+(gcc 2.7). `cstage` turns every `.hc` into an object with the driver's gcc and perl "evil mangler".
+(`FAIL Readline` and `FAIL Regex` are expected: they need system libraries.)
+
+```
+woody# bash ghc302.sh install hello
+woody# bash verify.sh ghc302
+```
+`install` makes the in-tree 3.02 usable (`ghc -o t Main.hs`) and runs a first program. `hello` links Hello by hand.
+`verify.sh ghc302` compiles three programs with the driver, including one that exercises the garbage collector.
+
+@@VERIFY_302@@
+
+## Part B: GHC 3.02 to GHC 4.02
+
+### B1. The one-liner
+
+```
+woody# cd /usr/src
+woody# bash bootstrap.sh ghc402
+```
+
+You should see `PASS ghc402: ...`.
+
+@@PARTB_OUT@@
+
+(`bash bootstrap.sh all` runs Part A and Part B in one go.)
+
+### B2. The same thing, stage by stage
+
+```
+woody# bash ghc402.sh unpack scrub config
+```
+`unpack` extracts GHC 4.02 and Happy 1.6 (refusing an existing tree). `scrub` deletes ugen's pre-generated lexer and
+parser (the ugen Makefile regenerates them) and lists the six `ghc/rts/*.hc` files it keeps: in 4.x they are
+hand-written C-- with STG macros, not compiler output. `config` configures 4.02 for i386 with our 3.02 as its compiler.
+It also installs two shims in `/usr/local/bin`: a `uname` that answers `i686` (the kernel is x86_64, the userland is
+i386, and `config.guess` believes `uname -m`) and a `ghc` that drops `-Rghc-timing` (our nhc98-built `hsc` cannot
+write the statistics file the flag asks for). It makes the `cpp` symlink gcc 2.95 needs.
+
+```
+woody# bash ghc402.sh happy
+```
+`happy`: 4.02 does not ship its Haskell interface-file parser, it generates it with Happy. This builds Happy 1.6
+(git commit `d6cc549`, 1998) with our 3.02 and installs a wrapper that gives it the large heap and stack it needs
+when compiled without `-O`.
+
+```
+woody# bash ghc402.sh compiler rts libs
+```
+`compiler` builds 4.02's `hsc` with our 3.02; `rts` builds its runtime; `libs` compiles all 4.02 libraries with the new
+`hsc`, `-H300m` per module (so 2 GB of RAM). `PosixTTY` runs out of heap and is not needed.
+
+```
+woody# bash ghc402.sh hello
+woody# bash verify.sh ghc402
+```
+`hello` compiles and runs a program with the 4.02 driver. You should see:
+
+@@VERIFY_402@@
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `this host cannot run i386 binaries` | arm64, or an x86_64 kernel without IA32 emulation | use an x86_64 host (kernel option `IA32_EMULATION`; on some distros boot with `ia32_emulation=1`) |
+| debootstrap: `target mounted with noexec or nodev` | `ROOT` is under `/tmp` (tmpfs) | choose a directory on a normal filesystem |
+| `Heap exhausted; while trying to allocate 64957128 bytes in a 8000000-byte heap` from a GHC 3/4 program | gcc 2.95 compiled GHC's C output (its mangler was written for gcc 2.7) | gcc 2.7 must come first in `PATH`: `export PATH=/opt/gcc27bin:$PATH` (the stage scripts do this themselves) |
+| `Could not find valid interface file`, or dozens of "identifier not defined", after a rerun | stale `.hi` files from the failed run | `build.sh` base/libs/selfhost delete theirs. For the GHC stages: delete the stage's output tree (`rm -rf /usr/src/ghc302-build` and the stamps `ghc302.*`) and restart that script |
+| `Insufficient heap memory` from `hmake` or `nhc98comp` | the default 400 KB heap | pass `+RTS -H64M -K8M -RTS` (the scripts already do) |
+| `Exec format error` inside the root | the host kernel cannot run i386 | see the first row |
+| `cpphs could not resolve an #include` | a cpphs wrapper ran on a copy of the file | rerun `build.sh` `wrappers` and `preprocess` from a fresh tree: `preprocess` edits files in place |
+| `ghc302.sh unpack` says `rm -rf /usr/src/ghc302-build first` | a tree from an earlier run exists | do as it says, and delete `stamps/ghc302.*` if you want `bootstrap.sh` to redo the stages |
+| `make: ... /lib/ix86-Linux/config: No such file` in a 3.02 stage | the 4.02 `uname` shim is in `/usr/local/bin` and nhc98 now thinks it is `ix86` | only after a 4.02 run: `rm /usr/local/bin/uname` before rerunning 3.02 stages |
+| `WARNING: GHC 4.02's libraries need ~2 GB` | little RAM | add swap or RAM; with too little, `compiler`/`libs` die with `out of memory` |
+| a stage failed | | `bootstrap.sh` prints the log's last 20 lines. Fix the cause, run the same `bash bootstrap.sh PART` again: stamped stages are skipped |
+@@TROUBLE@@
+
+## Woody quirks for people editing the scripts
+
+Everything that runs inside the root must work with Woody's tools:
+
+* bash 2.05: no `arr+=(x)`, no `[[ =~ ]]`, no `set -o pipefail`, no `${v,,}`, no `mapfile`.
+* GNU sed 3.02 has no `-i` (use the `sedi` helper in `build.sh`); grep 2.4 has no `-o` or `--include`; find 4.1 has no
+  `-delete`; tar 1.13 has no `--strip-components`; there is no `timeout`, `sha256sum`, `file` or `ps`. `md5sum` exists.
+* Quoting through `ssh`, `docker exec` and `sh -c` mangles `$`, `\` and `&&`: write a script file and run that.
+* Run `bash usr/src/tools/woody-lint.sh FILE...` (on the host) before committing a script that runs in the root. It
+  prints `FILE:LINE: <construct>` and exits 1 for each non-Woody construct. Add `# woody-lint: host` to a line that
+  only ever runs on the host.

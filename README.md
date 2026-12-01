@@ -1,5 +1,8 @@
 # hugs + nhc98 bootstrapping
 
+> **The full chain to GHC 4.02 (Hugs, then nhc98, then GHC 3.02, then GHC 4.02) is in [BOOTSTRAP.md](BOOTSTRAP.md):**
+> copy-and-paste commands, with scripts for each stage. The text below is the original Hugs-to-nhc98 recipe.
+
 This repo contains sources of `hugs98-plus-Sep2006.tar.gz` and `nhc98src-1.22.tar.gz`
 along with patches to create a fairly reliable environment to carry on the work that
 _rekado_ started in 2017 on [Bootstrapping Haskell](https://elephly.net/posts/2017-01-09-bootstrapping-haskell-part-1.html).

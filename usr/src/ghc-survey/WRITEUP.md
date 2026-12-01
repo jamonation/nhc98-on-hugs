@@ -36,6 +36,7 @@ here, are listed once, up front:
 | Hugs98 (Sep 2006) | the interpreter that starts nhc98 | the same seed rekado used |
 | an i386 userland on an x86_64 kernel | `docker run --platform linux/386`-style container; `uname -m` is faked | all these compilers target i386 |
 | GHC 3.02's shipped `compiler/rename/ParseIface.hs` | Happy output | 3.02 ships it; Happy 1.5 is not available. 4.02 does **not** ship it, and there we build Happy 1.6 ourselves |
+| hand-written `ghc/rts/*.hc` in 4.02 (6 files) | in 4.x these are hand-written C-- with STG macros (each carries a "The GHC Team" header), not compiler output; `ghc402.sh scrub` lists them as `KEEP` |
 | source tarballs | `ghc-3.02-src.tar.gz` `d4a10cc2…ab2`, `ghc-4.02-src.tar.gz` `29e35491…d95`, Happy 1.6 = git commit `d6cc549` (1998-08-27) | pinned by hash/commit |
 
 A *reference* chain also exists (GHC 0.29 binary → 2.05 → 2.10, in a libc5 Debian 1.3 chroot; `chain-0.29/`).
@@ -187,26 +188,9 @@ Hello from GHC 4.02, built by GHC 3.02, built by nhc98
 
 ## 9. Reproduce it
 
-Start from the `nhc98-and-hugs` Woody image of the top-level README (or build it as there), put the tarballs in `/usr/src`,
-and copy this repository's `usr/src` there:
-
-```bash
-cd /usr/src
-# nhc98, from pristine sources
-bash build.sh hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost
-
-# fetch elsewhere (Woody's curl cannot do modern TLS) and copy in:
-#   ghc-3.02-src.tar.gz   (sha256 d4a10cc20e209f6cf63b744c5e4706666f89b7102708c206045a042b4b1f4ab2)
-#   ghc-4.02-src.tar.gz   (sha256 29e354915e5e723966cf2366fe1b16468692dc6d684a5f707a5f319a81cdfd95)
-#   happy-1.6.tar.gz      (git archive d6cc549 of https://github.com/haskell/happy)
-#   gcc272.deb            (http://archive.debian.org/debian/dists/potato/main/binary-i386/devel/gcc272_2.7.2.3-15.deb)
-
-bash ghc302.sh gcc27 unpack tools parser glue cpphs hsc libs rts cstage install     # GHC 3.02
-bash ghc402.sh unpack config happy compiler rts libs hello                          # GHC 4.02
-```
-
-Expect the Hugs-interpreted nhc98 stages to be the slowest (hours: Hugs is interpreting a compiler); the GHC stages are tens
-of minutes each on a modern server. (We did not time them carefully.)
+The whole chain, from a Linux x86_64 host and this repository to a working GHC 4.02, is scripted and has a
+copy-and-paste guide: **[BOOTSTRAP.md](../../../BOOTSTRAP.md)** (`fetch-sources.sh`, `mkroot.sh`, `bootstrap.sh`, `verify.sh`).
+@@TIMES@@
 
 ## 10. Things that cost time, for the next person
 
