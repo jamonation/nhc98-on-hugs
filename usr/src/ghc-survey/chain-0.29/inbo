@@ -1,0 +1,2 @@
+#!/bin/sh
+exec setarch i386 -R /w/brkfix2 /usr/sbin/chroot /bo "$@"

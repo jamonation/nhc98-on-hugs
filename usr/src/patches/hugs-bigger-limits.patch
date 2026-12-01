@@ -1,0 +1,20 @@
+Raise Hugs' compile-time limits so it can interpret nhc98's compiler.
+
+Without these, running nhc98's compiler (MainNhc98.hs) under Hugs fails with
+"Control stack overflow" (NUM_STACK, MAX_EVAL_DEPTH) and then
+"Too many ForeignPtrs open" (NUM_STABLEPTRS, NUM_MALLOCPTRS).
+These are the LARGE_HUGS values, which is the configuration Hugs builds with.
+
+--- hugs98-plus-Sep2006/src/prelude.h
++++ hugs98-plus-Sep2006/src/prelude.h
+@@ -755 +755 @@
+-#define NUM_STACK          Pick(1800,   16000,      160000)
++#define NUM_STACK          Pick(1800,   16000,      4000000)
+@@ -762,2 +762,2 @@
+-#define NUM_STABLEPTRS	   Pick(10,     100,        10000)
+-#define NUM_MALLOCPTRS	   Pick(10,     100,        10000)
++#define NUM_STABLEPTRS	   Pick(10,     100,        1000000)
++#define NUM_MALLOCPTRS	   Pick(10,     100,        1000000)
+@@ -774 +774 @@
+-#define MAX_EVAL_DEPTH	   Pick(1024,	4096,	    16384)
++#define MAX_EVAL_DEPTH	   Pick(1024,	4096,	    1000000)

@@ -1,0 +1,6 @@
+# Module old new   -- names two members of a merged cycle both define
+TcEnv TyVarEnv TcTyVarEnv
+TcKind TcMaybe TcKindMaybe
+TcKind BoundTo KBoundTo
+SimplEnv lookupIdSubst lookupSimplIdSubst
+PprType init_ppr_env init_ppr_env_ty
