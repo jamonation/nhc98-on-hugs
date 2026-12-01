@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#222">
+  <title>nhc98 reaches a fixed point: stage 1 and stage 2 are byte-identical</title>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+  </defs>
+  <rect width="760" height="210" fill="#fff"/>
+
+  <g text-anchor="middle">
+    <rect x="20" y="40" width="150" height="62" rx="8" fill="#fff4e0" stroke="#d08a1a" stroke-width="1.5"/>
+    <text x="95" y="66" font-weight="600">Hugs</text>
+    <text x="95" y="86" font-size="12" fill="#555">running nhc98's source</text>
+
+    <rect x="215" y="40" width="150" height="62" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="290" y="66" font-weight="600">stage 0</text>
+    <text x="290" y="86" font-size="12" fill="#555">built by Hugs</text>
+
+    <rect x="410" y="40" width="150" height="62" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="485" y="66" font-weight="600">stage 1</text>
+    <text x="485" y="86" font-size="12" fill="#555">built by stage 0</text>
+
+    <rect x="605" y="40" width="135" height="62" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="672" y="66" font-weight="600">stage 2</text>
+    <text x="672" y="86" font-size="12" fill="#555">built by stage 1</text>
+  </g>
+
+  <g stroke="#555" stroke-width="1.5" marker-end="url(#ar)">
+    <line x1="170" y1="71" x2="213" y2="71"/>
+    <line x1="365" y1="71" x2="408" y2="71"/>
+    <line x1="560" y1="71" x2="603" y2="71"/>
+  </g>
+  <g font-size="12" font-style="italic" fill="#555" text-anchor="middle">
+    <text x="192" y="28">compiles</text>
+    <text x="387" y="28">compiles</text>
+    <text x="582" y="28">compiles</text>
+    <text x="380" y="14" font-style="normal" fill="#777">each arrow: the same nhc98 source, compiled by the box on its left</text>
+  </g>
+
+  <!-- identical bracket: stage1 .. stage2 -->
+  <path d="M495,108 V128 H672 V108" fill="none" stroke="#2f9a4f" stroke-width="1.5"/>
+  <text x="583" y="146" text-anchor="middle" font-size="13" font-weight="600" fill="#2f9a4f">byte-for-byte identical</text>
+  <text x="583" y="162" text-anchor="middle" font-size="12" fill="#2f9a4f">the fixed point</text>
+
+  <!-- differs bracket: stage0 .. stage1 -->
+  <path d="M290,108 V176 H475 V108" fill="none" stroke="#999" stroke-width="1.5"/>
+  <text x="384" y="196" text-anchor="middle" font-size="12" fill="#666">differ in 3 bytes: the built-in default heap size</text>
+</svg>

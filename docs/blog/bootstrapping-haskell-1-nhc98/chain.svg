@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 680" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#222">
+  <title>The bootstrap chain: Hugs to nhc98 to GHC 3.02 to GHC 4.02</title>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#999"/></marker>
+  </defs>
+  <rect width="760" height="680" fill="#fff"/>
+
+  <!-- legend -->
+  <g font-size="12" fill="#444">
+    <rect x="230" y="12" width="14" height="14" rx="3" fill="#fff4e0" stroke="#d08a1a"/><text x="250" y="24">trusted starting point</text>
+    <rect x="400" y="12" width="14" height="14" rx="3" fill="#e8f0fe" stroke="#3b6fd8"/><text x="420" y="24">built from source here</text>
+    <rect x="575" y="12" width="14" height="14" rx="3" fill="#f4f4f4" stroke="#999" stroke-dasharray="4 3"/><text x="595" y="24">comparison only</text>
+  </g>
+
+  <!-- main column: x 230..530, centre 380 -->
+  <g text-anchor="middle">
+    <rect x="230" y="50" width="300" height="56" rx="8" fill="#fff4e0" stroke="#d08a1a" stroke-width="1.5"/>
+    <text x="380" y="74" font-weight="600">Hugs 98 (2006)</text>
+    <text x="380" y="94" font-size="12" fill="#555">an interpreter, built from its C source</text>
+
+    <rect x="230" y="140" width="300" height="56" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="380" y="164" font-weight="600">nhc98's compiler, run by Hugs</text>
+    <text x="380" y="184" font-size="12" fill="#555">Haskell source, interpreted: slow but honest</text>
+
+    <rect x="230" y="230" width="300" height="56" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="380" y="254" font-weight="600">native nhc98</text>
+    <text x="380" y="274" font-size="12" fill="#555">compiler, libraries, hmake</text>
+
+    <rect x="230" y="320" width="300" height="56" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="380" y="344" font-weight="600">GHC 3.02 (1998)</text>
+    <text x="380" y="364" font-size="12" fill="#555">compiler, libraries, runtime, driver</text>
+
+    <rect x="230" y="410" width="300" height="56" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+    <text x="380" y="434" font-weight="600">GHC 4.02 (1999)</text>
+    <text x="380" y="454" font-size="12" fill="#555">compiler, libraries, runtime</text>
+
+    <rect x="230" y="500" width="300" height="56" rx="8" fill="#e6f5ea" stroke="#2f9a4f" stroke-width="1.5"/>
+    <text x="380" y="524" font-weight="600">a program that runs</text>
+    <text x="380" y="544" font-size="12" fill="#555">“built by GHC 3.02, built by nhc98”</text>
+  </g>
+
+  <!-- main arrows + labels -->
+  <g stroke="#555" stroke-width="1.5" marker-end="url(#ar)">
+    <line x1="380" y1="106" x2="380" y2="138"/>
+    <line x1="380" y1="196" x2="380" y2="228"/>
+    <line x1="380" y1="286" x2="380" y2="318"/>
+    <line x1="380" y1="376" x2="380" y2="408"/>
+    <line x1="380" y1="466" x2="380" y2="498"/>
+  </g>
+  <g font-size="12" font-style="italic" fill="#555">
+    <text x="390" y="127">interprets</text>
+    <text x="390" y="217">compiles nhc98 to native code</text>
+    <text x="390" y="307">compiles, after scripted rewrites</text>
+    <text x="390" y="397">compiles</text>
+    <text x="390" y="487">compiles and links</text>
+  </g>
+
+  <!-- self-loop on native nhc98 -->
+  <path d="M530,246 C600,232 600,286 532,272" fill="none" stroke="#3b6fd8" stroke-width="1.5" marker-end="url(#ar)"/>
+  <g font-size="12" fill="#3b6fd8">
+    <text x="602" y="254">rebuilds itself,</text>
+    <text x="602" y="270">byte for byte</text>
+  </g>
+
+  <!-- Happy branch -->
+  <rect x="580" y="368" width="160" height="44" rx="8" fill="#e8f0fe" stroke="#3b6fd8" stroke-width="1.5"/>
+  <text x="660" y="386" text-anchor="middle" font-weight="600">Happy 1.6</text>
+  <text x="660" y="403" text-anchor="middle" font-size="12" fill="#555">parser generator</text>
+  <path d="M530,336 H660 V366" fill="none" stroke="#555" stroke-width="1.5" marker-end="url(#ar)"/>
+  <text x="545" y="330" font-size="12" font-style="italic" fill="#555">compiles</text>
+  <path d="M660,412 V438 H532" fill="none" stroke="#555" stroke-width="1.5" marker-end="url(#ar)"/>
+  <text x="545" y="453" font-size="12" font-style="italic" fill="#555">writes part of its parser</text>
+
+  <!-- reference chain -->
+  <g font-size="12" fill="#666" text-anchor="middle">
+    <text x="105" y="124" font-weight="600">reference chain</text>
+    <text x="105" y="139">for debugging only</text>
+  </g>
+  <g text-anchor="middle" font-size="13">
+    <rect x="20" y="150" width="170" height="40" rx="8" fill="#f4f4f4" stroke="#999" stroke-dasharray="4 3"/>
+    <text x="105" y="175">GHC 0.29 binary (1996)</text>
+    <rect x="20" y="240" width="170" height="40" rx="8" fill="#f4f4f4" stroke="#999" stroke-dasharray="4 3"/>
+    <text x="105" y="265">GHC 2.10 (1997)</text>
+    <rect x="20" y="328" width="170" height="40" rx="8" fill="#f4f4f4" stroke="#999" stroke-dasharray="4 3"/>
+    <text x="105" y="353">GHC 3.02 (reference)</text>
+  </g>
+  <g stroke="#999" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arg)">
+    <line x1="105" y1="190" x2="105" y2="238"/>
+    <line x1="105" y1="280" x2="105" y2="326"/>
+  </g>
+  <g font-size="11" font-style="italic" fill="#777">
+    <text x="112" y="218">compiles</text>
+    <text x="112" y="307">compiles</text>
+  </g>
+  <line x1="190" y1="348" x2="228" y2="348" stroke="#999" stroke-width="1.5" stroke-dasharray="4 3" marker-start="url(#arg)" marker-end="url(#arg)"/>
+  <text x="209" y="340" text-anchor="middle" font-size="11" fill="#666">diff</text>
+
+  <!-- trusted floor -->
+  <rect x="20" y="596" width="720" height="62" rx="8" fill="#fff4e0" stroke="#d08a1a" stroke-width="1.5"/>
+  <text x="380" y="620" text-anchor="middle" font-weight="600">Underneath everything: trusted binaries</text>
+  <text x="380" y="642" text-anchor="middle" font-size="12" fill="#555">Debian 3.0 “Woody” (2002): gcc 2.95, glibc, binutils, perl, bash, make, flex, bison  ·  gcc 2.7.2.3 from Debian 2.2 “potato”</text>
+</svg>

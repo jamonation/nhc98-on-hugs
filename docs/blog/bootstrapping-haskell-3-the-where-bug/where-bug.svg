@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#222">
+  <title>nhc98's where-scoping bug: which body does the right-hand side mean?</title>
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f9a4f"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c8372d"/></marker>
+  </defs>
+  <rect width="760" height="330" fill="#fff"/>
+
+  <!-- code background -->
+  <rect x="20" y="62" width="720" height="84" rx="8" fill="#f7f7f5" stroke="#ddd"/>
+
+  <!-- highlights (monospace grid: 9px per character from x=40) -->
+  <rect x="407" y="75" width="40" height="22" rx="4" fill="#fde2e0"/>   <!-- pattern body: chars 41..44 -->
+  <rect x="515" y="75" width="40" height="22" rx="4" fill="#fff1bf"/>   <!-- use of body: chars 53..56 -->
+  <rect x="200" y="111" width="40" height="22" rx="4" fill="#dcf2e2"/>  <!-- where body: chars 18..21 -->
+
+  <g font-family="Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15">
+    <text x="40" y="91" textLength="549" lengthAdjust="spacing" xml:space="preserve">occAnal env expr@(Lam (ValBinder binder) body) = ... body ...</text>
+    <text x="40" y="127" textLength="423" lengthAdjust="spacing" xml:space="preserve">  where (binders, body) = collectValBinders expr</text>
+  </g>
+
+  <!-- red: what nhc98 did -->
+  <path d="M535,74 C532,40 432,40 428,72" fill="none" stroke="#c8372d" stroke-width="1.8" marker-end="url(#r)"/>
+  <text x="482" y="36" text-anchor="middle" font-size="13" fill="#c8372d"><tspan font-weight="600">nhc98 1.22:</tspan> the argument's body (one lambda removed)</text>
+
+  <!-- green: what Haskell says -->
+  <path d="M535,98 C540,190 236,196 222,136" fill="none" stroke="#2f9a4f" stroke-width="1.8" marker-end="url(#g)"/>
+  <text x="400" y="200" text-anchor="middle" font-size="13" fill="#2f9a4f"><tspan font-weight="600">Haskell 98:</tspan> the where clause's body (all lambdas removed)</text>
+
+  <!-- reproducer -->
+  <line x1="20" y1="230" x2="740" y2="230" stroke="#e3e3e3"/>
+  <text x="20" y="256" font-size="12" font-weight="600" fill="#666">THE SAME BUG, SMALLEST FORM</text>
+  <text x="20" y="288" font-family="Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="15" xml:space="preserve">g x = x + 1  where x = 10</text>
+  <text x="300" y="282" font-size="13" fill="#444">should be 11 for every argument;</text>
+  <text x="300" y="300" font-size="13" fill="#c8372d">compiled by nhc98 1.22, the program crashes</text>
+  <text x="20" y="320" font-size="12" fill="#666">Fix: patches/RenameWhereShadow.patch, about 50 lines in nhc98's Rename.hs</text>
+</svg>
