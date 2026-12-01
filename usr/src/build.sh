@@ -292,9 +292,10 @@ stage_selfhost() {
   cp -p Makefile.orig Makefile             # stock flags: they reach the native compiler
   rm -rf $NHCDIR/build/$MACHINE/obj/compiler98
   find . -name '*.hi' -exec rm -f {} \;
-  # make would see nhc98comp as up to date (the Makefile is restored with its old mtime), and the
-  # stage would compare the Hugs-built compiler with itself: remove it so it really is rebuilt
-  rm -f $LIB/nhc98comp
+  # make would see nhc98comp as up to date (the Makefile is restored with its old mtime) and the
+  # stage would compare the Hugs-built compiler with itself: make the sources newer than it.
+  # (nhc98comp itself must stay: it is the compiler that compiles the new one.)
+  find . -name '*.hs' -o -name '*.lhs' | xargs touch
   # native nhc98comp needs a bigger heap than its 400KB default
   env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98 \
     HMAKE="$NHCDIR/script/hmake +RTS -H64M -K8M -RTS"   # hmake itself needs more than the default 400KB heap
