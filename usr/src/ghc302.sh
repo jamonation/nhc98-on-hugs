@@ -6,8 +6,9 @@
 # Needs the 3.02 source tarball:  https://downloads.haskell.org/~ghc/3.02/ghc-3.02-src.tar.gz
 #   put it at /usr/src/ghc-3.02-src.tar.gz  (Woody's curl cannot do modern TLS: fetch it elsewhere)
 # Usage: ghc302.sh <stage>...
-#   unpack tools parser glue cpphs hsc libs rts cstage hello
+#   gcc27 unpack tools parser glue cpphs hsc libs rts cstage hello install
 set -eu
+export PATH=/opt/gcc27bin:/usr/local/bin:$PATH     # gcc 2.7.2.3 first (see stage_gcc27)
 
 export SRC=/usr/src
 export NHCDIR=$SRC/nhc98-1.22
@@ -20,6 +21,15 @@ S=$W/shims                            # generated + hand-written Haskell glue
 H=$W/hsc-obj                          # nhc98 output for the compiler
 L=$W/lib                              # compiled libraries (.hi/.hc/.o)
 log() { echo "==> $*"; }
+
+stage_gcc27() {
+  log "gcc 2.7.2.3 (Debian potato 'gcc272'): GHC 3.x/4.x's via-C code and mangler do not work with Woody's gcc 2.95"
+  # Symptom with 2.95: programs run until their first garbage collection, then 'Heap exhausted ... allocate 64MB'
+  [ -f $SRC/gcc272.deb ] || { echo "fetch http://archive.debian.org/debian/dists/potato/main/binary-i386/devel/gcc272_2.7.2.3-15.deb to $SRC/gcc272.deb"; exit 1; }
+  dpkg -i $SRC/gcc272.deb
+  mkdir -p /opt/gcc27bin
+  printf '#!/bin/sh\nexec /usr/bin/gcc272 "$@"\n' > /opt/gcc27bin/gcc && chmod +x /opt/gcc27bin/gcc
+}
 
 stage_unpack() {
   log "unpack the 3.02 sources"
@@ -103,6 +113,27 @@ stage_rts() {
 stage_cstage() {
   log ".hc -> .o with the 3.02 driver (gcc + the perl 'evil mangler')"
   G=$T LIBDIR=$L sh $SURVEY/scripts/cstage-libs.sh
+}
+
+stage_install() {
+  log "make the in-tree 3.02 usable as a compiler: hsc, interfaces, libHS*.a, libHS_cbits.a"
+  cp $W/hsc $T/compiler/hsc
+  cp $L/PrelGHC.hi $T/lib/std/PrelGHC.hi
+  for d in std exts concurrent posix misc; do
+    ( cd $T/lib/$d; objs=""
+      for f in *.lhs *.hs; do
+        [ -f "$f" ] || continue; m=${f%.*}
+        [ -f $L/$m.hi ] && cp $L/$m.hi $m.hi
+        case $m in Regex|Readline|MatchPS|Socket|SocketPrim|BSD) continue;; esac   # need system libs / their own cbits
+        [ -f $L/$m.o ] && objs="$objs $L/$m.o"
+      done
+      n=libHS$( [ $d = std ] || echo $d ).a; rm -f $n; ar rc $n $objs )
+  done
+  rm -f $T/lib/std/cbits/libHS_cbits.a; ar rc $T/lib/std/cbits/libHS_cbits.a $L/cb/*.o
+  # a program through the real driver (hsc -> gcc -> mangler -> ld)
+  mkdir -p $W/t && cd $W/t
+  printf 'module Main where\nimport List (sort)\nmain :: IO ()\nmain = print (sort [3,1,2::Int]) >> putStrLn "built by the 3.02 driver"\n' > Main.hs
+  $T/driver/ghc -o t Main.hs && ./t
 }
 
 stage_hello() {
