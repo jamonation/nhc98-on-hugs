@@ -1,6 +1,6 @@
 export PATH=/usr/local/bin:$PATH
-cd /tmp/lib302G
-G=/build/fptools/ghc
+cd ${LIBDIR:-/tmp/lib302G}
+G=${G:-/build/fptools/ghc}
 fail=0
 for f in *.hc; do
   m=${f%.hc}

@@ -49,15 +49,26 @@ SEARCH_HUGS=$(printf "${NHCDIR}/src/%s/*:" compiler prelude libraries)
 # MainNhc98.hs does not understand +RTS ... -RTS, so drop that range.
 ARGS=""
 SKIP="false"
+# Hugs also searches the current directory, so while we are inside a library
+# source dir (src/libraries/base) it would load *those* Data/*.hs, unpreprocessed,
+# instead of its own. Run from / and make relative paths absolute.
+HERE=$PWD
 for arg in "$@"; do
     if [[ $arg == "+RTS" ]]; then
         SKIP="true"
     elif [[ $arg == "-RTS" ]]; then
         SKIP="false"
     elif [[ $SKIP == "false" ]]; then
+        case $arg in
+          -I[!/]*) arg="-I$HERE/${arg#-I}" ;;
+          -*) ;;
+          /*) ;;
+          *) [ -e "$HERE/$arg" ] && arg="$HERE/$arg" ;;
+        esac
         ARGS="${ARGS} $arg"
     fi
 done
+cd /
 
 # The compiler is big: it needs a large Hugs heap and a deep C stack.
 # (Hugs itself was rebuilt with larger NUM_STACK etc.: see hugs-bigger-limits.patch)
@@ -70,7 +81,26 @@ SCRIPT
 
   cat > $NHCDIR/hugs-cpphs <<'SCRIPT'
 #!/bin/bash
-runhugs ${NHCDIR}/src/cpphs/cpphs.hs --noline -D__HASKELL98__ "$@"
+# Run from / (Hugs searches the current directory; see hugs-nhc) with absolute paths.
+HERE=$PWD; ARGS=""
+for arg in "$@"; do
+  case $arg in
+    -I[!/]*) arg="-I$HERE/${arg#-I}" ;;
+    -*) ;;
+    /*) ;;
+    *) if [ -f "$HERE/$arg" ]; then
+         # Hugs' text I/O rejects non-ASCII bytes (a few base comments have them): blank them out.
+         TMPF=/tmp/hugs-cpphs.$$.$(basename $arg); LC_ALL=C tr '\200-\377' '?' < "$HERE/$arg" > $TMPF
+         arg=$TMPF
+       fi ;;
+  esac
+  ARGS="$ARGS $arg"
+done
+cd /
+runhugs ${NHCDIR}/src/cpphs/cpphs.hs --noline -D__HASKELL98__ $ARGS
+RC=$?
+[ -n "$TMPF" ] && rm -f $TMPF
+exit $RC
 SCRIPT
 
   cat > $NHCDIR/hugs-greencard <<'SCRIPT'
