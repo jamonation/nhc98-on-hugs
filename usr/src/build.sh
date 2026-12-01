@@ -3,7 +3,7 @@
 # Run as root inside a Debian Woody (i386, GCC 2.95) chroot/container, with the
 # pristine nhc98src-1.22 and hugs98-plus-Sep2006 trees under /usr/src.
 # Usage: build.sh <stage>...   e.g.  build.sh hugs runtime wrappers patches preprocess
-set -eu   # Woody bash 2.05 has no pipefail
+set -eu   # (Woody's bash 2.05 cannot do the stricter pipeline option)
 
 export SRC=/usr/src
 export NHCDIR=$SRC/nhc98-1.22
