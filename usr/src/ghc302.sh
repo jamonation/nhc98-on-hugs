@@ -6,9 +6,12 @@
 # Needs the 3.02 source tarball:  https://downloads.haskell.org/~ghc/3.02/ghc-3.02-src.tar.gz
 #   put it at /usr/src/ghc-3.02-src.tar.gz  (Woody's curl cannot do modern TLS: fetch it elsewhere)
 # Usage: ghc302.sh <stage>...
-#   gcc27 unpack tools parser glue cpphs hsc libs rts cstage hello install
+#   gcc27 unpack scrub tools parser glue cpphs hsc libs rts cstage install hello
 set -eu
-export PATH=/opt/gcc27bin:/usr/local/bin:$PATH     # gcc 2.7.2.3 first (see stage_gcc27)
+export PATH=/usr/local/bin:$PATH
+# nhc98 and the C parser are built with Woody's gcc 2.95; everything the 3.02 driver
+# compiles (runtime, libraries' C, programs) must use gcc 2.7.2.3: stages call use_gcc27.
+use_gcc27() { PATH=/opt/gcc27bin:$PATH; export PATH; }
 
 export SRC=/usr/src
 export NHCDIR=$SRC/nhc98-1.22
@@ -33,9 +36,25 @@ stage_gcc27() {
 
 stage_unpack() {
   log "unpack the 3.02 sources"
+  [ -e $W ] && { echo "$W exists: rm -rf $W first (a rerun must not mix old and new trees)"; exit 1; }
   mkdir -p $W && cd $W
-  [ -d fptools ] || tar xzf $SRC/ghc-3.02-src.tar.gz
+  tar xzf $SRC/ghc-3.02-src.tar.gz
   [ -d $T ] || { echo "unexpected tarball layout"; ls $W; exit 1; }
+}
+
+stage_scrub() {
+  log "scrub: delete generated files that ship in the 3.02 tarball"
+  # hslexer.c / hsparser.tab.* are flex/byacc output (1998); ugen's lex.c / syntax.tab.* likewise.
+  # stage_parser regenerates all of them with Woody's flex and bison.
+  cd $T
+  for f in compiler/parser/hslexer.c compiler/parser/hsparser.tab.c compiler/parser/hsparser.tab.h \
+           utils/ugen/lex.c utils/ugen/syntax.tab.c utils/ugen/syntax.tab.h; do
+    [ -f $f ] && echo "removed $f"
+    rm -f $f
+  done
+  echo "KEEP (seed) compiler/rename/ParseIface.hs   (Happy output; 3.02 has no Happy to regenerate it)"
+  left=$(find $T \( -name '*.hc' -o -name '*.o' -o -name '*.a' -o -name '*.tab.c' \) -print)
+  if [ -n "$left" ]; then echo "compiled or generated files remain in the 3.02 tree:"; echo "$left"; exit 1; fi
 }
 
 stage_tools() {
@@ -43,7 +62,9 @@ stage_tools() {
   # GHC's own configure insists on a Happy; the shipped ParseIface.hs is used (the one remaining generated input).
   cp $SURVEY/chain-0.29/happy-standin.sh /usr/local/bin/happy && chmod +x /usr/local/bin/happy
   # Woody's flex/bison (the Debian archive is the seed; they are only used to regenerate the C parser)
-  which flex >/dev/null 2>&1 && which bison >/dev/null 2>&1 || apt-get -y install flex bison
+  if which flex >/dev/null 2>&1 && which bison >/dev/null 2>&1; then :; else
+    echo "flex or bison is missing: run mkroot.sh (it installs flex bison)"; exit 1
+  fi
 }
 
 stage_parser() {
@@ -95,6 +116,7 @@ stage_libs() {
 }
 
 stage_rts() {
+  use_gcc27
   log "configure and build the 3.02 runtime system and driver (plain C and perl)"
   cd $W/fptools
   ./configure i386-unknown-linux --with-hc=/bin/true > $W/configure.log 2>&1 || tail -5 $W/configure.log
@@ -111,11 +133,13 @@ stage_rts() {
 }
 
 stage_cstage() {
+  use_gcc27
   log ".hc -> .o with the 3.02 driver (gcc + the perl 'evil mangler')"
   G=$T LIBDIR=$L sh $SURVEY/scripts/cstage-libs.sh
 }
 
 stage_install() {
+  use_gcc27
   log "make the in-tree 3.02 usable as a compiler: hsc, interfaces, libHS*.a, libHS_cbits.a"
   cp $W/hsc $T/compiler/hsc
   cp $L/PrelGHC.hi $T/lib/std/PrelGHC.hi
@@ -137,6 +161,7 @@ stage_install() {
 }
 
 stage_hello() {
+  use_gcc27
   log "compile, link and run a program"
   cat > $L/Hello.hs <<'HS'
 module Main where
