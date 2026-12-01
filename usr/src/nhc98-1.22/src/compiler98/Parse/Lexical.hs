@@ -86,12 +86,7 @@ piLex file s i p L_RCURL  pt =
       then case s of 
              (_:s'@(i':_)) -> (p,L_RCURL,s,pt) : iLex s' i' pt
              _             -> failPos file p "Unbalanced '}' (Stack empty)."
-      else -- Haskell parse-error(t) rule: an explicit '}' closes any implicit
-           -- blocks still open inside it (GHC 3.x sources rely on this)
-           case s of
-             (_:s'@(i':_)) -> let p' = insertPos p
-                              in seq p' $ (p',L_RCURL',s,pt) : piLex file s' i' p L_RCURL pt
-             _             -> failPos file p "Unbalanced '}' (No explicit '{' in scope)"
+      else failPos file p "Unbalanced '}' (No explicit '{' in scope)"
 piLex file s i p t pt  =
           (p,t,s,pt)
           : iLex s i pt
