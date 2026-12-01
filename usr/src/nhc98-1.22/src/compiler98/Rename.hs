@@ -467,13 +467,11 @@ renameFun (Fun pats rhs decls') =
  let decls = groupFun decls'
  in pushScope >>>
         mapS0 (bindPat Var) pats >>>
-        mapS renameExp pats >>>= \newpats ->   -- rename the patterns BEFORE the where-bound
-                                                -- names come into scope (Haskell 98: a where
-                                                -- binding shadows an argument of the same name)
         pushScope >>>
         bindDecls decls >>>
         renameDecls decls >>>= \newdecls ->     -- do first, to get infix right
-    unitS (Fun newpats) =>>>
+    unitS Fun =>>>
+        mapS renameExp pats =>>>
         renameRhs rhs =>>>
         unitS newdecls >>>
         popScope >>>
@@ -522,11 +520,11 @@ renameDeclAlt (Alt  pat rhs decls') =
   let decls = groupFun decls'
   in mapS (defineVar . snd) (identPat pat)
      >>>= \_ ->               -- don't need the identifiers here
-     renameExp pat >>>= \newpat ->   -- before the where-bound names are in scope
      pushScope >>>
         bindDecls decls >>>   -- bindPat done earlier
         renameDecls decls >>>= \newdecls->      -- do first, to get infix right
-     unitS (Alt newpat) =>>>
+     unitS Alt =>>>
+        renameExp pat =>>>
         renameRhs rhs =>>>
         unitS newdecls >>>
      popScope
@@ -536,14 +534,12 @@ renameCaseAlt (Alt  pat rhs decls') =
   let decls = groupFun decls'
   in pushScope >>>
         bindPat Var pat >>>
-        renameExp pat >>>= \newpat ->          -- before the where-bound names are in scope
-        pushScope >>>
         bindDecls decls >>>
         renameDecls decls >>>= \newdecls->      -- do first, to get infix right
-    unitS (Alt newpat) =>>>
+    unitS Alt =>>>
+        renameExp pat =>>>
         renameRhs rhs =>>>
         unitS newdecls >>>
-        popScope >>>
     popScope
 
 

@@ -86,9 +86,9 @@ SCRIPT
 }
 
 stage_patches() {
-  log "apply the nhc98 patches (CTypes split, NonStdTrace workaround)"
+  log "apply the nhc98 patches (CTypes split, NonStdTrace workaround, renamer where-scoping fix)"
   cd $NHCDIR
-  for p in CTypes NHCBackend.hs NonStdTraceBootstrap.hs LexicalRCurl; do
+  for p in CTypes NHCBackend.hs NonStdTraceBootstrap.hs LexicalRCurl RenameWhereShadow; do
     patch -p1 < $PATCHES/$p.patch
   done
 }
