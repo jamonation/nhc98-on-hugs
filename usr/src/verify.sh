@@ -1,0 +1,92 @@
+#!/bin/bash
+# Milestone checks, run inside the Woody root.
+# Usage: verify.sh scrubbed|nhc98|ghc302|ghc402
+# Prints "PASS PART: ..." or "FAIL PART: ..." and exits to match.
+SRC=/usr/src
+NHCDIR=$SRC/nhc98-1.22
+HUGSSRC=$SRC/hugs98-plus-Sep2006
+LIB=$NHCDIR/lib/x86_64-Linux
+W3=$SRC/ghc302-build
+T3=$W3/fptools/ghc
+W4=$SRC/ghc402-build/fptools
+part=${1:?usage: verify.sh scrubbed|nhc98|ghc302|ghc402}
+
+pass() { echo "PASS $part: $*"; exit 0; }
+fail() { echo "FAIL $part: $*"; exit 1; }
+
+check_scrubbed() {
+  stamp=$SRC/stamps/build.scrub
+  [ -f $stamp ] || fail "no scrub stamp ($stamp): run build.sh scrub first"
+  old=$(find $NHCDIR \( -name '*.hc' -o -name '*.o' -o -name '*.a' -o -name '*.so' \) ! -newer $stamp)
+  if [ -n "$old" ]; then
+    n=$(echo "$old" | wc -l)
+    echo "$old" | head -10
+    fail "$n compiled files in nhc98-1.22 predate the scrub (shipped in the tarball)"
+  fi
+  [ -s $HUGSSRC/src/parser.c ] || fail "Hugs' parser.c is missing"
+  [ $HUGSSRC/src/parser.c -nt $stamp ] || fail "Hugs' parser.c predates the scrub (shipped, not regenerated)"
+  out=$(echo '1+1' | hugs -98 2>&1 | grep '> 2$')
+  [ -n "$out" ] || fail "hugs -98 did not evaluate 1+1"
+  pass "no shipped compiled code left; Hugs parser.c regenerated; hugs evaluates 1+1"
+}
+
+check_nhc98() {
+  for f in nhc98comp nhc98comp.hugs; do
+    [ -s $LIB/$f ] || fail "$LIB/$f is missing or empty"
+  done
+  cmp $LIB/nhc98comp $LIB/nhc98comp.hugs || fail "native-built nhc98comp differs from the Hugs-built one"
+  pass "nhc98comp (Hugs-built) and nhc98comp (self-built) are byte-identical: $(md5sum < $LIB/nhc98comp)"
+}
+
+check_ghc302() {
+  GCCFIRST=/opt/gcc27bin:$PATH
+  [ -x $T3/driver/ghc ] || fail "$T3/driver/ghc is missing: run ghc302.sh first"
+  d=$W3/t/verify; rm -rf $d; mkdir -p $d; cd $d
+  # 1. the install program
+  printf 'module Main where\nimport List (sort)\nmain :: IO ()\nmain = print (sort [3,1,2::Int]) >> putStrLn "built by the 3.02 driver"\n' > Main.hs
+  out=$(PATH=$GCCFIRST $T3/driver/ghc -o t Main.hs 2>&1 && ./t 2>&1)
+  want=$(printf '[1,2,3]\nbuilt by the 3.02 driver')
+  [ "$out" = "$want" ] || { echo "$out"; fail "sort program printed the wrong output"; }
+  # 2. a GC-heavy program: runs into the garbage collector many times with a 4 MB heap
+  mkdir gc && cd gc
+  printf 'module Main where\nmain :: IO ()\nmain = print (length (filter even [1..%s::Int]))\n' $GCITER > Main.hs
+  out=$(PATH=$GCCFIRST $T3/driver/ghc -o gc Main.hs 2>&1 && ./gc +RTS -H4m -RTS 2>&1)
+  [ "$out" = "500000" ] || { echo "$out"; fail "GC test with gcc 2.7 did not print 500000"; }
+  # 3. canary: with gcc 2.95 first the same program must misbehave (not a FAIL if it does not)
+  cd .. && mkdir gc295 && cd gc295 && cp ../gc/Main.hs .
+  out295=$(PATH=$(echo "$PATH" | sed 's#/opt/gcc27bin:##') $T3/driver/ghc -o gc Main.hs 2>&1 && ./gc +RTS -H4m -RTS 2>&1)
+  if [ "$out295" = "500000" ]; then
+    echo "NOTE ghc302: canary did NOT reproduce the gcc 2.95 GC bug (it printed 500000): the gcc 2.7 check proves less than intended"
+  else
+    echo "NOTE ghc302: canary ok: with gcc 2.95 first the GC test fails ($(echo "$out295" | tail -1))"
+  fi
+  pass "install program, GC-heavy program (gcc 2.7)"
+}
+
+check_ghc402() {
+  [ -x $W4/ghc/driver/ghc ] || fail "$W4/ghc/driver/ghc is missing: run ghc402.sh first"
+  d=$SRC/ghc402-build/t/verify; rm -rf $d; mkdir -p $d; cd $d
+  cat > Main.hs <<'HS'
+module Main where
+import List (sort)
+data T = A | B Int deriving (Show, Eq)
+main :: IO ()
+main = do
+  putStrLn "Hello from GHC 4.02, built by GHC 3.02, built by nhc98"
+  print (sort [5,3,9,1,3 :: Int], [A, B 3])
+  print (product [1..25 :: Integer], sum [1..100000 :: Int])
+HS
+  out=$(PATH=/opt/gcc27bin:/usr/local/bin:$PATH $W4/ghc/driver/ghc -H100m -o hello4 Main.hs 2>&1 && ./hello4 +RTS -K8m -RTS 2>&1)
+  want=$(printf 'Hello from GHC 4.02, built by GHC 3.02, built by nhc98\n([1,3,3,5,9],[A,B 3])\n(15511210043330985984000000,705082704)')
+  [ "$out" = "$want" ] || { echo "$out"; fail "hello program printed the wrong output"; }
+  pass "GHC 4.02 compiles and runs a program"
+}
+
+GCITER=1000000
+case $part in
+  scrubbed) check_scrubbed;;
+  nhc98) check_nhc98;;
+  ghc302) check_ghc302;;
+  ghc402) check_ghc402;;
+  *) echo "usage: verify.sh scrubbed|nhc98|ghc302|ghc402"; exit 2;;
+esac
