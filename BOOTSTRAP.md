@@ -163,8 +163,10 @@ woody# bash build.sh hsc2hs base libs link
 woody# bash build.sh selfhost
 woody# bash verify.sh nhc98
 ```
-`selfhost` rebuilds the compiler with the native `nhc98comp` (no Hugs) and requires the result to be byte-identical
-to the Hugs-built one: a fixpoint. `verify.sh nhc98` repeats that comparison.
+`selfhost` rebuilds the compiler twice with a native `nhc98comp` (no Hugs): stage 1 is built by the compiler `link`
+produced, stage 2 by stage 1, and the two must be byte-identical (a fixpoint). The Hugs-built compiler differs from
+both in exactly 3 bytes, the default heap size embedded by the stock build flags, which Hugs cannot take; the stage
+reports that number. `verify.sh nhc98` repeats the comparison.
 
 @@VERIFY_NHC98@@
 
