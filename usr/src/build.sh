@@ -204,6 +204,19 @@ lib() { # <pkg> <modules> <dirs> <search flags> <extra flags>
       EXTRA_C_FLAGS="" SRCS_C="" CINCLUDES="" )
 }
 
+stage_hsc2hs() {
+  log "hsc2hs, interpreted by Hugs (the compiled one needs base, and base needs hsc2hs)"
+  mkdir -p $NHCDIR/hsc2hs-hugs
+  $NHCDIR/hugs-cpphs -DBUILD_NHC $NHCDIR/src/hsc2hs/Main.hs > $NHCDIR/hsc2hs-hugs/Main.hs
+  # -P without "." so the library directory we run in cannot shadow Hugs' own modules
+  cat > $LIB/hsc2hs <<'SCRIPT'
+#!/bin/sh
+exec runhugs -98 -P/usr/src/nhc98-1.22/hsc2hs-hugs:{Hugs}/packages/*:/usr/lib/hugs/packages/* /usr/src/nhc98-1.22/hsc2hs-hugs/Main.hs "$@"
+SCRIPT
+  chmod +x $LIB/hsc2hs
+  $NHCDIR/script/hsc2hs --version
+}
+
 stage_base() {
   log "build the base library (Data.*, Control.*, System.* ...) under Hugs"
   cd $NHCDIR/src/libraries/base
@@ -235,7 +248,8 @@ stage_selfhost() {
   rm -rf $NHCDIR/build/$MACHINE/obj/compiler98
   find . -name '*.hi' -exec rm -f {} \;
   # native nhc98comp needs a bigger heap than its 400KB default
-  env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98
+  env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98 \
+    HMAKE="$NHCDIR/script/hmake +RTS -H64M -K8M -RTS"   # hmake itself needs more than the default 400KB heap
   cmp $LIB/nhc98comp $LIB/nhc98comp.hugs && log "FIXPOINT: native-built compiler is byte-identical to the Hugs-built one"
 }
 

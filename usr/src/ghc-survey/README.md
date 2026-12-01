@@ -7,6 +7,22 @@ and, in parallel, **prove that a path exists from the oldest GHC to newer ones**
 
 Everything here was found by experiment; nothing is guessed. Where something is *not* proven, it says so.
 
+## 0. Clean-room recipe (what a reader runs)
+
+Everything below ran in one Debian Woody (i386) container, from the pristine nhc98 and Hugs sources, with no GHC binary:
+
+```
+build.sh hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost
+# nhc98 is now self-hosted (patched with RenameWhereShadow + LexicalRCurl; rebuilt twice: byte-identical)
+curl -O https://downloads.haskell.org/~ghc/3.02/ghc-3.02-src.tar.gz     # sha256 d4a10cc2...ab2; put it in /usr/src
+ghc302.sh unpack tools parser glue cpphs hsc libs rts cstage hello      # prints: Hello from nhc98-built GHC 3.02
+```
+`tools` apt-installs flex/bison from the Woody archive and installs the Happy stand-in; `parser` builds ugen and the C parser from
+source; `hsc` is nhc98 compiling GHC 3.02's compiler; `libs` is `libbuild.pl`; `rts`/`cstage`/`hello` use 3.02's own runtime,
+driver (perl "evil mangler") and gcc 2.95. Verified in container `nhcfresh` on 2025-12-01 (stage order matters: `posix` before `misc`).
+Known remaining seeds: Woody gcc/perl/bash/flex/bison, Hugs, the shipped `ParseIface.hs`, an i386 userland on x86_64.
+Not yet linked in the hello test: `exts`/`concurrent`/`posix`/`misc` objects (they need their own cbits); `Regex`/`Readline` need system libs.
+
 ## 1. Where we are
 
 | claim | status | evidence |

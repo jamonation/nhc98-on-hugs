@@ -7,7 +7,8 @@ ls *.o | wc -l; cd ..
 [ -f Hello.o ] || $G/driver/ghc -I$G/includes -O -c Hello.hc -o Hello.o
 # the driver always adds -lHS; the objects are linked explicitly below, so an empty archive satisfies it
 rm -f libHS_cbits.a; ar rc libHS_cbits.a cb/*.o; [ -f libHS.a ] || { echo "" > e.c; gcc -c e.c -o e.o; ar rc libHS.a e.o; }
+# only lib/std (the first block of libs.out); the other libraries need their own cbits
 OBJS=""
-for m in `grep '^OK' /tmp/lib302G.out | awk '{print $2}'`; do OBJS="$OBJS $m.o"; done
+for m in `awk '/^summary/{exit} /^OK/{print $2}' ${LIBDIR:-/tmp/lib302G}/libs.out`; do [ -f $m.o ] && OBJS="$OBJS $m.o"; done
 $G/driver/ghc -o hello Hello.o $OBJS -L. -L$G/runtime -lHSrts -lm -lgmp 2>&1 | tail -20
 ls -la hello && ./hello
