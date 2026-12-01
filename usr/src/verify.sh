@@ -37,7 +37,7 @@ check_nhc98() {
   # fixpoint: compiled by itself twice, byte-identical. (The Hugs-built stage 0 differs from native
   # builds only in the embedded default heap size, a 3-byte difference reported by selfhost.)
   cmp $LIB/nhc98comp.stage1 $LIB/nhc98comp || fail "native stage 2 differs from native stage 1: no fixpoint"
-  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp | wc -l`
+  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp | wc -l | tr -d ' '`
   [ "$nd" -le 3 ] || fail "the Hugs-built nhc98comp differs from the native one in $nd bytes (expected 3)"
   pass "nhc98comp is a fixpoint (stage 1 = stage 2, md5 `md5sum < $LIB/nhc98comp`); Hugs-built stage 0 differs in $nd bytes"
 }

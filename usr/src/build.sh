@@ -310,7 +310,7 @@ stage_selfhost() {
   cp -p $LIB/nhc98comp $LIB/nhc98comp.stage1
   # The Hugs-built compiler cannot embed the stock default heap (+CTS -H16M -CTS is dropped by
   # hugs-nhc), so it differs from every native build in exactly those bytes. Report, do not fail.
-  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp.stage1 | wc -l`
+  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp.stage1 | wc -l | tr -d ' '`
   log "stage 0 (Hugs-built) vs stage 1 (native): $nd bytes differ (expected: 3, the embedded default heap)"
   selfhost_round                                   # stage 2: built by stage 1
   [ $LIB/nhc98comp -nt $LIB/nhc98comp.stage1 ] || { log "FAIL: nhc98comp was not rebuilt (stage 2)"; exit 1; }
