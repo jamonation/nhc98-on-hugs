@@ -44,22 +44,26 @@ check_ghc302() {
   d=$W3/t/verify; rm -rf $d; mkdir -p $d; cd $d
   # 1. the install program
   printf 'module Main where\nimport List (sort)\nmain :: IO ()\nmain = print (sort [3,1,2::Int]) >> putStrLn "built by the 3.02 driver"\n' > Main.hs
-  out=$(PATH=$GCCFIRST $T3/driver/ghc -o t Main.hs 2>&1 && ./t 2>&1)
+  PATH=$GCCFIRST $T3/driver/ghc -o t Main.hs > ghc.log 2>&1 || { cat ghc.log; fail "the 3.02 driver could not compile the sort program"; }
+  out=$(./t 2>&1)
   want=$(printf '[1,2,3]\nbuilt by the 3.02 driver')
   [ "$out" = "$want" ] || { echo "$out"; fail "sort program printed the wrong output"; }
   # 2. a GC-heavy program: runs into the garbage collector many times with a 4 MB heap
   mkdir gc && cd gc
   printf 'module Main where\nmain :: IO ()\nmain = print (length (filter even [1..%s::Int]))\n' $GCITER > Main.hs
-  out=$(PATH=$GCCFIRST $T3/driver/ghc -o gc Main.hs 2>&1 && ./gc +RTS -H4m -RTS 2>&1)
+  PATH=$GCCFIRST $T3/driver/ghc -o gc Main.hs > ghc.log 2>&1 || { cat ghc.log; fail "the 3.02 driver could not compile the GC test"; }
+  out=$(./gc +RTS -H4m -RTS 2>&1)
   [ "$out" = "500000" ] || { echo "$out"; fail "GC test with gcc 2.7 did not print 500000"; }
-  # 3. canary: with gcc 2.95 first the same program must misbehave (not a FAIL if it does not)
+  # 3. canary: the same program compiled with gcc 2.95 first in PATH. It is a NOTE, never a FAIL.
+  # The 2.95 bug lives in the runtime and library objects built with it ("Heap exhausted ... 64 MB");
+  # a program module alone compiled with 2.95 against our gcc 2.7 runtime (checked up to 5000000
+  # iterations) still runs correctly, so this only shows which compiler the driver picked up.
   cd .. && mkdir gc295 && cd gc295 && cp ../gc/Main.hs .
-  out295=$(PATH=$(echo "$PATH" | sed 's#/opt/gcc27bin:##') $T3/driver/ghc -o gc Main.hs 2>&1 && ./gc +RTS -H4m -RTS 2>&1)
-  if [ "$out295" = "500000" ]; then
-    echo "NOTE ghc302: canary did NOT reproduce the gcc 2.95 GC bug (it printed 500000): the gcc 2.7 check proves less than intended"
-  else
-    echo "NOTE ghc302: canary ok: with gcc 2.95 first the GC test fails ($(echo "$out295" | tail -1))"
-  fi
+  P295=$(echo "$PATH" | sed 's#/opt/gcc27bin:##')
+  PATH=$P295 $T3/driver/ghc -o gc Main.hs > ghc.log 2>&1 || { cat ghc.log; fail "the 3.02 driver could not compile the canary with gcc 2.95"; }
+  used=$(PATH=$P295 gcc -v 2>&1 | grep '^gcc version' | head -1)
+  out295=$(./gc +RTS -H4m -RTS 2>&1 | tail -1)
+  echo "NOTE ghc302: canary program built with ${used:-an unknown gcc} printed: $out295"
   pass "install program, GC-heavy program (gcc 2.7)"
 }
 
@@ -76,7 +80,8 @@ main = do
   print (sort [5,3,9,1,3 :: Int], [A, B 3])
   print (product [1..25 :: Integer], sum [1..100000 :: Int])
 HS
-  out=$(PATH=/opt/gcc27bin:/usr/local/bin:$PATH $W4/ghc/driver/ghc -H100m -o hello4 Main.hs 2>&1 && ./hello4 +RTS -K8m -RTS 2>&1)
+  PATH=/opt/gcc27bin:/usr/local/bin:$PATH $W4/ghc/driver/ghc -H100m -o hello4 Main.hs > ghc.log 2>&1 || { cat ghc.log; fail "the 4.02 driver could not compile the hello program"; }
+  out=$(./hello4 +RTS -K8m -RTS 2>&1)
   want=$(printf 'Hello from GHC 4.02, built by GHC 3.02, built by nhc98\n([1,3,3,5,9],[A,B 3])\n(15511210043330985984000000,705082704)')
   [ "$out" = "$want" ] || { echo "$out"; fail "hello program printed the wrong output"; }
   pass "GHC 4.02 compiles and runs a program"
