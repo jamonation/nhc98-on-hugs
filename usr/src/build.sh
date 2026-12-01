@@ -286,25 +286,38 @@ stage_link() {
   cp -p $LIB/nhc98comp $LIB/nhc98comp.hugs
 }
 
-stage_selfhost() {
-  log "rebuild compiler98 with the native nhc98comp (no Hugs) and compare"
+# One native rebuild of compiler98 with the nhc98comp that is currently installed.
+selfhost_round() {
   cd $NHCDIR/src/compiler98
   cp -p Makefile.orig Makefile             # stock flags: they reach the native compiler
   rm -rf $NHCDIR/build/$MACHINE/obj/compiler98
   find . -name '*.hi' -exec rm -f {} \;
-  # make would see nhc98comp as up to date (the Makefile is restored with its old mtime) and the
-  # stage would compare the Hugs-built compiler with itself: make the sources newer than it.
-  # (nhc98comp itself must stay: it is the compiler that compiles the new one.)
+  # make would see nhc98comp as up to date (the Makefile is restored with its old mtime): make the
+  # sources newer. (nhc98comp itself must stay: it is the compiler that compiles the new one.)
+  sleep 1
   find . -name '*.hs' -o -name '*.lhs' | xargs touch
   # native nhc98comp needs a bigger heap than its 400KB default
   env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98 \
     HMAKE="$NHCDIR/script/hmake +RTS -H64M -K8M -RTS"   # hmake itself needs more than the default 400KB heap
-  [ -s $LIB/nhc98comp ] && [ -s $LIB/nhc98comp.hugs ] || { log "FAIL: nhc98comp or nhc98comp.hugs is missing"; exit 1; }
+  [ -s $LIB/nhc98comp ] || { log "FAIL: nhc98comp is missing after the rebuild"; exit 1; }
+}
+
+stage_selfhost() {
+  log "rebuild compiler98 with the native nhc98comp (no Hugs), twice, and compare"
+  [ -s $LIB/nhc98comp.hugs ] || { log "FAIL: nhc98comp.hugs (from the link stage) is missing"; exit 1; }
+  selfhost_round                                   # stage 1: built by the Hugs-built compiler's output
   [ $LIB/nhc98comp -nt $LIB/nhc98comp.hugs ] || { log "FAIL: nhc98comp was not rebuilt"; exit 1; }
-  if cmp $LIB/nhc98comp $LIB/nhc98comp.hugs; then
-    log "FIXPOINT: native-built compiler is byte-identical to the Hugs-built one"
+  cp -p $LIB/nhc98comp $LIB/nhc98comp.stage1
+  # The Hugs-built compiler cannot embed the stock default heap (+CTS -H16M -CTS is dropped by
+  # hugs-nhc), so it differs from every native build in exactly those bytes. Report, do not fail.
+  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp.stage1 | wc -l`
+  log "stage 0 (Hugs-built) vs stage 1 (native): $nd bytes differ (expected: 3, the embedded default heap)"
+  selfhost_round                                   # stage 2: built by stage 1
+  [ $LIB/nhc98comp -nt $LIB/nhc98comp.stage1 ] || { log "FAIL: nhc98comp was not rebuilt (stage 2)"; exit 1; }
+  if cmp $LIB/nhc98comp.stage1 $LIB/nhc98comp; then
+    log "FIXPOINT: the compiler built by the native compiler is byte-identical to the one that built it"
   else
-    log "FAIL: native-built nhc98comp differs from the Hugs-built one"; exit 1
+    log "FAIL: stage 1 and stage 2 differ"; exit 1
   fi
 }
 
