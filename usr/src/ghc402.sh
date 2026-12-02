@@ -85,7 +85,17 @@ stage_compiler() {
   for d in utils includes driver; do ( cd $d && make boot all ) > $LOG/${d}402.log 2>&1; done
   ( cd utils && make -C unlit all && make -C hscpp all ) > $LOG/utils402.log 2>&1   # -cpp needs hscpp
   make boot > $LOG/boot402.log 2>&1
-  cd compiler && make -k all > $LOG/c402.log 2>&1
+  # Our 3.02 hsc occasionally crashes on one module ("Trying to get tag from unevaluated node",
+  # "Ix.Int.index: Index out of range"): seen in 4 of 18 full builds, never twice in a row on the
+  # same module. make resumes where it stopped, so retry before giving up. (|| true: set -e.)
+  cd compiler && make -k all > $LOG/c402.log 2>&1 || true
+  n=1
+  while [ ! -x hsc ] && [ $n -le 3 ]; do
+    log "hsc missing after make (`grep -c 'Error [0-9]' $LOG/c402.log` failed module(s)); retry $n"
+    grep -B3 'Error [0-9]' $LOG/c402.log | grep -v '^ghc -cpp' >> $LOG/c402.retries.log || true
+    make -k all > $LOG/c402.log 2>&1 || true
+    n=$((n+1))
+  done
   ls -l hsc
 }
 

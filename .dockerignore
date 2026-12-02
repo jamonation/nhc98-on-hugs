@@ -1,0 +1,5 @@
+# only usr/src is copied into the image
+*
+!usr/src
+usr/src/stamps
+usr/src/logs

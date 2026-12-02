@@ -11,7 +11,7 @@
 SRC=/usr/src
 LOGS=$SRC/logs
 STAMPS=$SRC/stamps
-NHC98_STAGES="scrub hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost"
+NHC98_STAGES="scrub hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost fullself"
 GHC302_STAGES="gcc27 unpack scrub tools parser glue cpphs hsc libs rts cstage install hello"
 GHC402_STAGES="unpack scrub config happy compiler rts libs hello"
 PART=${1:-}

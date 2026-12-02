@@ -48,7 +48,7 @@ comparison is how the hardest bug (section 4) was found.
 rekado's recipe gets Hugs to interpret nhc98's compiler (`hugs-nhc`) so that it can compile nhc98's Prelude and
 `hmake`. `build.sh` replays that and continues until nhc98 is self-hosting. The stage list:
 
-`hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost`
+`hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost fullself`
 
 Things that were not obvious and are now in the script:
 
@@ -71,11 +71,30 @@ Result: `nhc98comp` built by Hugs (stage 0) → stage 1 built by stage 0 → sta
 heap size. (An earlier version of the `selfhost` check compared the Hugs-built compiler with itself; the clean-room run found
 and fixed that.)
 
+That fixed point still links against the Prelude, `hmake` and libraries Hugs compiled, so `fullself` rebuilds those natively
+(about 10 minutes, against 35 for the Prelude alone under Hugs). Compared by content (sections, relocations, symbols; the
+temporary `.hc` file name nhc98 embeds contains a process id, so raw bytes always differ), 739 of 761 Prelude objects are
+identical to the Hugs-built ones. The other 22 differ only in an embedded source path: `hugs-nhc` passes absolute file names
+and nhc98 puts them in pattern-match error messages. All 24 `hmake` objects and all 79 library objects (base 72,
+filepath 2, packedstring 1, containers 4) are identical. So interpreted and native nhc98 generate the same code. Stage 3
+(stage 2 against the native libraries) and stage 4 (built by stage 3) are byte-identical, md5
+`934ba6f598a820ab13c0da060cda5ba9`. Only `hsc2hs`, run by Hugs over two `base` modules (`.hsc` preprocessing), still
+involves Hugs; a native `hsc2hs` needs nhc98's `directory` and `process` libraries, which this chain does not build.
+
 ## 3. nhc98 → GHC 3.02's compiler (`ghc302.sh`, `ghc-survey/`)
 
-Why 3.02 and not 0.29? We tried both on evidence. nhc98 (a Haskell 98 compiler) compiled only 5 of 117 modules of
-0.29's compiler (Haskell 1.2, shipped as `.hc` files) but 146 of 156 of 3.02's, before any work. 3.02 is mostly
-Haskell 1.4.
+Why 3.02 and not 0.29? We surveyed both. Untouched, nhc98 (a Haskell 98 compiler) compiled 44 of 3.02's 206
+modules. Merging import cycles and fixing a handful of root causes took that to 130 of 144 merged modules, and the
+full set of fixes below to 146 of 156 (9 of the remaining 10 are native code generators). 3.02 is mostly Haskell 1.4.
+0.29's compiler is Haskell 1.2 (no `do`, Dialogue I/O) and ships its parser only as generated C. After a similar
+first round (unlit, renaming `do` identifiers, merging cycles), nhc98 compiled 5 of its 117 modules. 102 more were
+blocked behind one merged cycle (`Cyc_AbsCFuns`) that needed Haskell 1.2 library shims and a Dialogue I/O adapter.
+
+Why not 2.0x? Never surveyed with nhc98. 2.x is the same kind of source as 3.02 (Haskell 1.3/1.4 plus GHC
+extensions), so it would not be easier for nhc98. It would also add steps: 3.02 still has to be built, and its own
+`mk/config.mk.in` names 2.10 as the compiler for that (`WithGhcHc = ghc-2.10`). And 2.x has no source tarball on
+`downloads.haskell.org` (only 0.29, 3.02 and 3.03), only GHC's git history. 2.05 and 2.10 were built only for the
+reference chain, by 0.29.
 
 GHC 3.02's `hsc` is a Haskell front end plus a C parser (`hsp`: flex + bison + a tool called `ugen` that generates
 glue). Building it with nhc98 needs these pieces, each a script, none a hand-edited generated file:
@@ -118,8 +137,8 @@ occAnal env expr@(Lam (ValBinder binder) body) = ... where (binders, body) = col
 and nhc98 analysed the *pattern's* `body`. The smallest reproducer: `g x = x + 1 where x = 10` makes an nhc98 program segfault.
 
 Fix: `patches/RenameWhereShadow.patch` (about 50 lines in `Rename.hs`: `renameFun`, `renameDeclAlt`, `renameCaseAlt` rename
-patterns before the `where` bindings). With it, `hsc` works with no workaround; `fixes/OccurAnal.pl` is an equivalent local
-workaround for an unpatched nhc98. This is a bug in a compiler people still occasionally use, so it is worth reporting upstream.
+patterns before the `where` bindings). With it, `hsc` works with no workaround in GHC's source. (`fixes/OccurAnal.pl`, an equivalent workaround on GHC's side added in commit 53c8d76, was
+still applied alongside the patch until it was removed as redundant.) This is a bug in a compiler people still occasionally use, so it is worth reporting upstream.
 
 ## 5. The 3.02 libraries, runtime and driver
 

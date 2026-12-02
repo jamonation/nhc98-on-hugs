@@ -31,15 +31,20 @@ check_scrubbed() {
 }
 
 check_nhc98() {
-  for f in nhc98comp nhc98comp.hugs nhc98comp.stage1; do
-    [ -s $LIB/$f ] || fail "$LIB/$f is missing or empty"
+  for f in nhc98comp nhc98comp.hugs nhc98comp.stage1 nhc98comp.stage2 nhc98comp.stage3; do
+    [ -s $LIB/$f ] || fail "$LIB/$f is missing or empty (run build.sh selfhost fullself)"
   done
-  # fixpoint: compiled by itself twice, byte-identical. (The Hugs-built stage 0 differs from native
-  # builds only in the embedded default heap size, a 3-byte difference reported by selfhost.)
-  cmp $LIB/nhc98comp.stage1 $LIB/nhc98comp || fail "native stage 2 differs from native stage 1: no fixpoint"
-  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp | wc -l | tr -d ' '`
+  # selfhost: compiled by itself twice, byte-identical. (The Hugs-built stage 0 differs from native
+  # builds only in the embedded default heap size, a 3-byte difference.)
+  cmp $LIB/nhc98comp.stage1 $LIB/nhc98comp.stage2 || fail "native stage 2 differs from native stage 1: no fixpoint"
+  nd=`cmp -l $LIB/nhc98comp.hugs $LIB/nhc98comp.stage1 | wc -l | tr -d ' '`
   [ "$nd" -le 3 ] || fail "the Hugs-built nhc98comp differs from the native one in $nd bytes (expected 3)"
-  pass "nhc98comp is a fixpoint (stage 1 = stage 2, md5 `md5sum < $LIB/nhc98comp`); Hugs-built stage 0 differs in $nd bytes"
+  # fullself: Prelude, hmake and libraries rebuilt natively too; stage 3 built stage 4 (installed)
+  cmp $LIB/nhc98comp.stage3 $LIB/nhc98comp || fail "stage 4 differs from stage 3: no fixpoint once the libraries are native"
+  if strings -a $LIB/nhc98comp | grep "$NHCDIR/src" > /dev/null; then
+    fail "the installed nhc98comp still embeds absolute source paths (Hugs-built library code?)"
+  fi
+  pass "nhc98comp is a fixpoint (stage 1 = stage 2, md5 `md5sum < $LIB/nhc98comp.stage2`); rebuilt with native libraries, stage 3 = stage 4 (md5 `md5sum < $LIB/nhc98comp`); Hugs-built stage 0 differs in $nd bytes"
 }
 
 check_ghc302() {

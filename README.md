@@ -1,7 +1,14 @@
 # hugs + nhc98 bootstrapping
 
 > **The full chain to GHC 4.02 (Hugs, then nhc98, then GHC 3.02, then GHC 4.02) is in [BOOTSTRAP.md](BOOTSTRAP.md):**
-> copy-and-paste commands, with scripts for each stage. The text below is the original Hugs-to-nhc98 recipe.
+> copy-and-paste commands, with scripts for each stage. With Docker on an x86_64 host, the whole chain is:
+>
+> ```
+> docker build -t nhc98-on-hugs .
+> docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all
+> ```
+>
+> The text below is the original Hugs-to-nhc98 recipe.
 
 This repo contains sources of `hugs98-plus-Sep2006.tar.gz` and `nhc98src-1.22.tar.gz`
 along with patches to create a fairly reliable environment to carry on the work that
@@ -210,6 +217,11 @@ more, so define whatever variable it complains is unset.
 Then what??
 
 ### Package as an OCI container
+
+> To reproduce the full chain, use the repository's `Dockerfile` (see [BOOTSTRAP.md](BOOTSTRAP.md)). It builds
+> the Woody root from `archive.debian.org` and hash-checked sources, with no prebuilt image involved. The
+> `ghcr.io` image below is a snapshot of this original recipe. It predates the scrub step, so it still contains
+> nhc98's shipped `.hc` files.
 
 If/when you get something working at any stage and want to make it reusable, Git is great.
 

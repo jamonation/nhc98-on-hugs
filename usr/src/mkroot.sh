@@ -7,6 +7,7 @@
 #   docker run --rm --privileged -e MKROOT_IN_DOCKER=1 -v "$PWD":/repo -v SRCDIR:/dl -v ROOT:/root-out \
 #     debian:bookworm bash /repo/usr/src/mkroot.sh /root-out /dl
 # (--docker-import needs the docker CLI, so run it on the host afterwards, see BOOTSTRAP.md.)
+# If you only want a container, the repo's Dockerfile builds the same root without --privileged.
 set -eu
 usage() { echo "usage: mkroot.sh ROOT SRCDIR [--docker-import IMAGE]"; exit 2; }
 [ $# -ge 2 ] || usage

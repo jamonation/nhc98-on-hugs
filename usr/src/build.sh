@@ -321,4 +321,77 @@ stage_selfhost() {
   fi
 }
 
+# Compare two trees of .o files by content (sections, relocations, symbols), ignoring the
+# temporary file name nhc98 embeds (it contains a process id). Prints a one-line summary.
+# An object counts as "path only" if it differs and its old version embeds an absolute
+# /usr/src/nhc98-1.22/src path: hugs-nhc passes absolute file names, and nhc98 puts the file name
+# into pattern-match error messages.
+compare_objs() { # <label> <old dir> <new dir>
+  local label=$1 old=$2 new=$3 n=0 same=0 path=0 other=0 f
+  objnorm() { { objdump -s -r "$1" | sed 1,2d; nm "$1"; } 2>&1; }
+  for f in `cd $old && find . -name '*.o'`; do
+    n=$((n+1))
+    objnorm $old/$f > /tmp/cmp.old; objnorm $new/$f > /tmp/cmp.new
+    if cmp -s /tmp/cmp.old /tmp/cmp.new; then same=$((same+1))
+    elif strings -a $old/$f | grep "$NHCDIR/src" > /dev/null; then path=$((path+1))
+    else other=$((other+1)); echo "  DIFFERS: $label $f"
+    fi
+  done
+  rm -f /tmp/cmp.old /tmp/cmp.new
+  log "$label: $n objects, $same identical, $path differ only in an embedded source path, $other other"
+  [ $other = 0 ]
+}
+
+stage_fullself() {
+  log "rebuild everything Hugs built (Prelude, hmake, libraries) with the native compiler, then the compiler twice more"
+  [ -s $LIB/nhc98comp.stage1 ] || { log "FAIL: run the selfhost stage first"; exit 1; }
+  OBJD=$NHCDIR/build/$MACHINE/obj
+  H=$NHCDIR/hugs-built                   # the Hugs-built objects, kept for comparison
+  rm -rf $H; mkdir -p $H
+  cp -a $OBJD/prelude $OBJD/hmake $H/
+  mkdir -p $H/libraries
+  for p in base filepath packedstring containers; do cp -a $OBJD/libraries/$p $H/libraries/; done
+  cp -p $LIB/nhc98comp $LIB/nhc98comp.stage2
+  # MACHINE on the command line: nhc98's Makefiles otherwise ask harch, which asks uname
+  NATIVE="make MACHINE=$MACHINE HC=$NHCDIR/script/nhc98"
+  export HFLAGS="+RTS -H64M -K8M -RTS"
+
+  log "Prelude"
+  rm -rf $OBJD/prelude; rm -f $LIB/Prelude.a
+  # every .hi under src/prelude was written by the Hugs build, except Main.hi (hand-written, shipped)
+  ( cd $NHCDIR && find src/prelude -name '*.hi' ! -path src/prelude/Main.hi -exec rm -f {} \; )
+  ( cd $NHCDIR/src/prelude && env -u NHC98COMP $NATIVE )
+  compare_objs Prelude $H/prelude $OBJD/prelude
+
+  log "hmake"
+  rm -rf $OBJD/hmake; rm -f $LIB/MkProg $LIB/Older $LIB/MkConfig $LIB/runhs
+  ( cd $NHCDIR/src/hmake && find . -name '*.hi' -exec rm -f {} \; && env -u NHC98COMP $NATIVE )
+  compare_objs hmake $H/hmake $OBJD/hmake
+
+  log "libraries (base's two .hsc modules still go through the Hugs-interpreted hsc2hs)"
+  rm -rf $OBJD/libraries/base; rm -f $LIB/libHSbase.a
+  ( cd $NHCDIR/src/libraries/base && find . -name '*.hi' -exec rm -f {} \; && \
+    env -u NHC98COMP $NATIVE -f Makefile.nhc98 )
+  for p in filepath packedstring containers; do rm -rf $OBJD/libraries/$p; rm -f $LIB/libHS$p.a; done
+  nativelib() { # <pkg> <modules> <dirs> <search flags> <extra flags>
+    ( cd $NHCDIR/src/libraries/$1 && find . -name '*.hi' -exec rm -f {} \; && \
+      env -u NHC98COMP $NATIVE -f ../Makefile.cabal CABALPARSE=true THISPKG=$1 \
+        SRCS="$2" DIRS="$3" LOCATION= SEARCH="$4" EXTRA_H_FLAGS="$5" EXTRA_C_FLAGS="" SRCS_C="" CINCLUDES="" )
+  }
+  nativelib filepath "System/FilePath System/FilePath/Posix" "System System/FilePath" "-package base" "-cpp"
+  nativelib packedstring "Data/PackedString" "Data" "-package base -package array" "-cpp"
+  nativelib containers "Data/IntMap Data/IntSet Data/Map Data/Set" "Data" "-package base -package array -Iinclude" "-cpp"
+  for p in base filepath packedstring containers; do compare_objs $p $H/libraries/$p $OBJD/libraries/$p; done
+
+  log "compiler: stage 3 (built by stage 2, against the native libraries), then stage 4 (built by stage 3)"
+  selfhost_round
+  cp -p $LIB/nhc98comp $LIB/nhc98comp.stage3
+  selfhost_round
+  if cmp $LIB/nhc98comp.stage3 $LIB/nhc98comp; then
+    log "FULL FIXPOINT: with no Hugs-built code left, stage 4 is byte-identical to stage 3"
+  else
+    log "FAIL: stage 3 and stage 4 differ"; exit 1
+  fi
+}
+
 for stage in "$@"; do "stage_$stage"; done

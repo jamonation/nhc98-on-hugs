@@ -27,19 +27,30 @@ nhc98 to understand". Old enough is good, because older GHCs use fewer of their 
 because the Haskell language itself changed a lot before 1998.
 
 The obvious candidate was **GHC 0.29** from 1996, the oldest release whose source and binary are still on
-haskell.org. I pointed nhc98 at its compiler, and nhc98 managed 5 of its 117 modules. 0.29 is written in Haskell
-1.2, an older dialect, and leans on GHC-only features everywhere. Some of its source only survives as generated
-C. Dead end.
+haskell.org. It's written in Haskell 1.2, an older dialect: no `do` notation, and I/O done in a style the language
+dropped long ago. It also leans on GHC-only features everywhere, and ships its parser only as generated C. After a
+first round of fixes, nhc98 compiled 5 of its 117 modules, and most of the rest were stuck behind one huge knot of
+modules that import each other. Getting further would have meant writing an adapter for that old I/O style before
+anything else.
 
-**GHC 3.02** from 1998 went much better. Before I changed anything at all, nhc98 compiled 146 of its 156 compiler
-modules. It's written in Haskell 1.4, which is close to Haskell 98, the language nhc98 speaks. That settled it. It
-also meant the target was a GHC that the project's own history connects to everything after it.
+**GHC 3.02** from 1998 went much better. Untouched, nhc98 compiled 44 of its 206 modules. The failures, though, came down
+to a few causes. Once I'd untangled the import cycles (more on that below) and fixed a handful of them, nhc98
+compiled 130 of the 144 merged modules. 3.02 is written in Haskell 1.4, which is close to Haskell 98, the language
+nhc98 speaks. That settled it. It also meant the target was a GHC that the project's own history connects to
+everything after it.
+
+What about the **GHC 2.x** releases in between? I never pointed nhc98 at them. They're written in the same Haskell
+1.3/1.4-plus-GHC-extensions style as 3.02, so they wouldn't be any easier for nhc98. And they'd add steps rather than
+remove any, because GHC 3.02 says it must be built by 2.10. None of them has a source release on haskell.org either;
+their source only exists in GHC's version-control history. Once 3.02 worked, there was no reason to go lower. (Two
+2.x versions do turn up in [part 3](../bootstrapping-haskell-3-the-where-bug/), built the traditional way, for a
+different reason.)
 
 
 ## Teaching nhc98 to read GHC
 
-"146 of 156" sounds nearly done. It wasn't, quite, and the remaining ten modules weren't the only problem. The other
-146 compiled, but some of them had to be *translated* first.
+By the end, nhc98 compiled 146 of the 156 modules (merging cycles changes the count). Nine of the other ten are native code
+generators, which we don't need. But "compiles" hides a lot: many modules had to be *translated* first.
 
 There's one rule for all of it: **every change is a script that runs over the original source.** Nothing is edited
 by hand. That matters, because a reader has to be able to check that the GHC we build is the GHC that was
@@ -83,6 +94,116 @@ nhc98. I fed it the first module of GHC's own standard library, `PrelBase.lhs`, 
 interface file. They looked like the real thing.
 
 Then I gave it the next library module, and it never finished.
+
+
+## Try it yourself
+
+This carries on in the Woody shell from [part 1](../bootstrapping-haskell-1-nhc98/#try-it-yourself), with nhc98
+built. The Perl scripts it uses are in the repository's `usr/src/ghc-survey`, which is `/usr/src/ghc-survey` in Woody.
+In a new shell, set these first:
+
+```bash
+export SRC=/usr/src
+export NHCDIR=$SRC/nhc98-1.22
+export MACHINE=x86_64-Linux
+export SURVEY=$SRC/ghc-survey
+export W=$SRC/ghc302-build
+export T=$W/fptools/ghc
+export P=$W/parser
+export S=$W/shims
+export PATH=/usr/local/bin:$PATH
+```
+
+### Unpack GHC 3.02, and delete its generated parser
+
+```bash
+mkdir -p $W && cd $W
+tar xzf $SRC/ghc-3.02-src.tar.gz
+cd $T
+rm -f compiler/parser/hslexer.c compiler/parser/hsparser.tab.c compiler/parser/hsparser.tab.h \
+      utils/ugen/lex.c utils/ugen/syntax.tab.c utils/ugen/syntax.tab.h
+find $T -name '*.hc' -o -name '*.o' -o -name '*.a' -o -name '*.tab.c'
+```
+
+The `find` should print nothing. GHC's `configure` insists on finding Happy, though nothing here runs it, so give
+it a stand-in that only prints a version:
+
+```bash
+cp $SURVEY/chain-0.29/happy-standin.sh /usr/local/bin/happy
+chmod +x /usr/local/bin/happy
+```
+
+### The C parser, from its grammar
+
+First `ugen`, from its flex and bison sources. Then `ugen` reads the syntax-tree descriptions (`*.ugn`) and writes C
+plus Haskell glue (`U_*.hs`). Finally flex and bison make the lexer and parser:
+
+```bash
+mkdir -p $P && cd $P
+cp $T/utils/ugen/*.c $T/utils/ugen/*.h $T/utils/ugen/*.flex $T/utils/ugen/*.y .
+flex -s -t lex.flex > lex.c
+bison -d -b syntax syntax.y
+gcc -O -o ugen *.c
+mkdir -p parser && cd parser
+cp $T/compiler/parser/*.ugn $T/compiler/parser/*.c $T/compiler/parser/*.h $T/compiler/parser/*.flex $T/compiler/parser/*.y .
+for u in *.ugn; do ../ugen $u; b=${u%.ugn}; mv $b.hs U_$b.hs; done
+flex -s -t hslexer.flex > hslexer.c
+bison -d -v -b hsparser hsparser.y
+ls U_*.hs hslexer.c hsparser.tab.c
+```
+
+`ugen2ffi.pl` rewrites the glue's GHC-only `_ccall_`s as standard foreign imports. Our hand-written shims go next to it:
+
+```bash
+rm -rf $S && mkdir -p $S
+perl $SURVEY/ugen2ffi.pl $P/parser
+cp $P/parser/ffi/* $S/
+cp $SURVEY/shims/*.hs $S/
+cp $SURVEY/hspglue.c $P/parser/
+```
+
+### Compile GHC with nhc98
+
+`depbuild.pl` preprocesses every module (via a native cpphs, built first) and runs `deunbox.pl` and that module's
+`fixes/*.pl` over it. It merges import cycles, then compiles everything in dependency order with nhc98. Each fix is a
+few lines of Perl with a comment; this is `fixes/HsBinds.pl`, whole:
+
+```perl
+# nhc98 will not infer class contexts for these members of a large recursive group
+s/^(ppr_binds EmptyBinds = empty)/ppr_binds :: (NamedThing id, Outputable id, Outputable pat)\n           => HsBinds flexi id pat -> SDoc\n$1/m;
+s/^(ppr_monobind EmptyMonoBinds = empty)/ppr_monobind :: (NamedThing id, Outputable id, Outputable pat)\n              => MonoBinds flexi id pat -> SDoc\n$1/m;
+s/^(ppr_sig \(Sig var ty _\))/ppr_sig :: (NamedThing name, Outputable name) => Sig name -> SDoc\n$1/m;
+```
+
+This takes a while:
+
+```bash
+cd $NHCDIR/src/cpphs
+make -f Makefile.nhc98 HC="$NHCDIR/script/nhc98 +RTS -H64M -K8M -RTS"
+export HFLAGS="+RTS -H128M -K32M -RTS" DEUNBOX=1 DEUNBOX_PL=$SURVEY/deunbox.pl MERGE=1 SHIMS=$S FIXES=$SURVEY/fixes
+cd $T
+perl $SURVEY/depbuild.pl compiler includes $W/hsc-obj > $W/depbuild.out 2>&1
+grep -A12 '^modules:' $W/depbuild.out
+```
+
+Then build the C parser into a library and link everything into `hsc`:
+
+```bash
+mkdir -p $W/stubs && : > $W/stubs/config.h
+cd $P/parser
+cp $S/ugenout.c .
+for f in *.c; do
+  case $f in main.c|printtree.c) continue;; esac
+  gcc -O -c -I. -I$W/stubs $f
+done
+ar rc libhsp.a *.o && ranlib libhsp.a
+cd $W/hsc-obj
+sh $NHCDIR/script/nhc98 -o $W/hsc $(ls *.o | grep -v '^x.o$') $P/parser/libhsp.a $NHCDIR/lib/$MACHINE/libHSbase.a -lm
+ls -l $W/hsc
+```
+
+That's GHC 3.02's compiler, about 2.6 MB. Unlike mine at this point in the story, yours already has the fix from
+part 3 (the last of part 1's patches), so it works.
 
 
 ## Next

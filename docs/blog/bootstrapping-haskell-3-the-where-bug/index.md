@@ -114,6 +114,59 @@ unusual, but GHC's source happened to do it in exactly the wrong place. nhc98 is
 the fix should live somewhere other than my repository. [TK: link to the upstream report, once filed.]
 
 
+## Try it yourself
+
+This is the heart of `RenameWhereShadow.patch`, the last of the patches applied in
+[part 1](../bootstrapping-haskell-1-nhc98/#patch-nhc98). In `renameFun`, the function's argument patterns are now
+renamed (`newpats`) *before* `bindDecls` brings the `where` bindings into scope. Before the patch, that happened
+after. Two other functions, one for local definitions and one for `case` alternatives, get the same change:
+
+```diff
+--- a/src/compiler98/Rename.hs
++++ b/src/compiler98/Rename.hs
+@@ -467,11 +467,13 @@ renameFun (Fun pats rhs decls') =
+  let decls = groupFun decls'
+  in pushScope >>>
+         mapS0 (bindPat Var) pats >>>
++        mapS renameExp pats >>>= \newpats ->   -- rename the patterns BEFORE the where-bound
++                                                -- names come into scope (Haskell 98: a where
++                                                -- binding shadows an argument of the same name)
+         pushScope >>>
+         bindDecls decls >>>
+         renameDecls decls >>>= \newdecls ->     -- do first, to get infix right
+-    unitS Fun =>>>
+-        mapS renameExp pats =>>>
++    unitS (Fun newpats) =>>>
+         renameRhs rhs =>>>
+         unitS newdecls >>>
+         popScope >>>
+```
+
+To check that your nhc98 has it, in the Woody shell from part 1:
+
+```bash
+export NHCDIR=/usr/src/nhc98-1.22
+mkdir -p /tmp/where && cd /tmp/where
+cat > Main.hs <<'EOF'
+module Main where
+
+g :: Int -> Int
+g x = x + 1 where x = 10
+
+main :: IO ()
+main = print (map g [1, 2, 3])
+EOF
+$NHCDIR/script/nhc98 -o where Main.hs
+./where
+```
+
+It should print `[11,11,11]`. An unpatched nhc98 1.22 compiles the same program into one that crashes.
+
+The reference chain (GHC 0.29, then 2.10, then 3.02 in a Debian 1.3 root) isn't needed for anything in this series,
+so it isn't in these copy-and-paste sections. Its scripts, including the `ptrace` helper `brkfix2.c`, are in the
+repository's `usr/src/ghc-survey/chain-0.29`.
+
+
 ## What I took from it
 
 Building the reference chain felt like a detour at the time: two extra compilers, a 1997 Linux, and a `ptrace` hack,

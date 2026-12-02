@@ -116,6 +116,256 @@ it overflows a 32-bit `Int` on that last sum (the real answer is 5,000,050,000) 
 have.
 
 
+## Try it yourself
+
+This carries on in the Woody shell from [part 2](../bootstrapping-haskell-2-ghc-302/#try-it-yourself), with `hsc`
+built. In a new shell, set these first:
+
+```bash
+export SRC=/usr/src
+export SURVEY=$SRC/ghc-survey
+export W=$SRC/ghc302-build
+export T=$W/fptools/ghc
+export L=$W/lib
+```
+
+### GHC 3.02's libraries
+
+`libbuild.pl` compiles each library module to C (`.hc`) and an interface file (`.hi`) with our `hsc`, in dependency
+order. `PrelGHC.hi-boot` is GHC's hand-written description of its built-in primitives:
+
+```bash
+rm -rf $L && mkdir -p $L && : > $L/libs.out
+cp $T/lib/std/PrelGHC.hi-boot $L/PrelGHC.hi
+cp $T/lib/std/PrelErr.hi-boot $T/lib/std/Main.hi-boot $L/
+for d in std exts concurrent posix misc; do
+  perl $SURVEY/libbuild.pl $T/lib/$d $L $W/hsc $T >> $L/libs.out
+done
+grep -v '^OK' $L/libs.out
+```
+
+You should see five `summary:` lines (`37 ok` for std, `13 ok` for exts, `7 ok` for concurrent, `16 ok` for misc). There are also a
+few `FAIL` and `BLOCKED` lines for POSIX and misc modules that nothing later needs.
+
+### GCC 2.7.2.3, the runtime and the driver
+
+Install potato's `gcc272` next to Woody's compiler, and put a `gcc` that runs it first on the `PATH` for the rest of
+this series:
+
+```bash
+dpkg -i $SRC/gcc272.deb
+mkdir -p /opt/gcc27bin
+printf '#!/bin/sh\nexec /usr/bin/gcc272 "$@"\n' > /opt/gcc27bin/gcc
+chmod +x /opt/gcc27bin/gcc
+export PATH=/opt/gcc27bin:/usr/local/bin:$PATH
+gcc -v
+```
+
+`gcc -v` should say `gcc version 2.7.2.3`. Now configure GHC 3.02's tree, build its C and Perl parts, and fix the one
+renamed structure:
+
+```bash
+cd $W/fptools
+./configure i386-unknown-linux --with-hc=/bin/true > $W/configure.log 2>&1
+(cd glafp-utils && make boot all)
+(cd ghc/utils && make boot && make -C unlit all && make -C hscpp all)
+(cd ghc/includes && make boot all)
+(cd ghc/driver && make boot all)
+cd $T/runtime/main
+../../utils/unlit/unlit Signals.lc Signals.c
+sed -e 's/struct sigcontext_struct scp)/struct sigcontext scp)/' Signals.c > Signals.c.new
+cat Signals.c.new > Signals.c && rm Signals.c.new
+cd $T/runtime
+make boot && make -k
+ls -l libHSrts.a
+```
+
+### From `.hc` to a working compiler
+
+Each library module's C goes through the driver, so gcc 2.7 and the Evil Mangler are involved. `FAIL Readline` and
+`FAIL Regex` are expected; they need C libraries Woody doesn't have installed.
+
+```bash
+cd $L
+for f in *.hc; do
+  m=${f%.hc}
+  fl=""; [ -f $m.cflags ] && fl=`cat $m.cflags`
+  $T/driver/ghc -I$T/includes -I$T/lib/std -I$T/lib/posix -O $fl -c $f -o $m.o > $m.cclog 2>&1 || echo "FAIL $m"
+done
+```
+
+Put `hsc`, the interface files and the libraries where the driver expects them:
+
+```bash
+cp $W/hsc $T/compiler/hsc
+cp $L/PrelGHC.hi $T/lib/std/PrelGHC.hi
+for d in std exts concurrent posix misc; do
+  cd $T/lib/$d
+  objs=""
+  for f in *.lhs *.hs; do
+    [ -f "$f" ] || continue
+    m=${f%.*}
+    if [ -f $L/$m.hi ]; then cp $L/$m.hi .; fi
+    case $m in Regex|Readline|MatchPS|Socket|SocketPrim|BSD) continue;; esac
+    if [ -f $L/$m.o ]; then objs="$objs $L/$m.o"; fi
+  done
+  if [ $d = std ]; then a=libHS.a; else a=libHS$d.a; fi
+  rm -f $a && ar rc $a $objs
+done
+mkdir -p $L/cb && cd $L/cb
+for l in $T/lib/std/cbits/*.lc; do
+  b=`basename $l .lc`
+  $T/utils/unlit/unlit $l $b.c && gcc -O -I$T/includes -I$T/lib/std/cbits -I$T/lib/std -c $b.c -o $b.o
+done
+rm -f $T/lib/std/cbits/libHS_cbits.a
+ar rc $T/lib/std/cbits/libHS_cbits.a $L/cb/*.o
+```
+
+Now GHC 3.02 works as a compiler. Try a program, then the garbage-collector test, which collects over and over in a
+4 MB heap:
+
+```bash
+mkdir -p $W/t && cd $W/t
+cat > Main.hs <<'EOF'
+module Main where
+import List (sort)
+main :: IO ()
+main = print (sort [3,1,2::Int]) >> putStrLn "built by the 3.02 driver"
+EOF
+$T/driver/ghc -o t Main.hs
+./t
+mkdir -p $W/gc && cd $W/gc
+cat > Main.hs <<'EOF'
+module Main where
+main :: IO ()
+main = print (length (filter even [1..1000000::Int]))
+EOF
+$T/driver/ghc -o gc Main.hs
+./gc +RTS -H4m -RTS
+```
+
+The first prints `[1,2,3]` and `built by the 3.02 driver`. The second prints `500000`. Built with gcc 2.95, it
+was the second one that died with `Heap exhausted`.
+
+### Unpack GHC 4.02 and Happy 1.6
+
+```bash
+export W3=$SRC/ghc302-build/fptools/ghc
+export W4=$SRC/ghc402-build/fptools
+mkdir -p $SRC/ghc402-build && cd $SRC/ghc402-build
+tar xzf $SRC/ghc-4.02-src.tar.gz
+mkdir -p $W4/happy && cd $W4/happy
+tar xzf $SRC/happy-1.6.tar.gz
+rm -f pax_global_header
+rm -f $W4/ghc/utils/ugen/lex.c $W4/ghc/utils/ugen/syntax.tab.c $W4/ghc/utils/ugen/syntax.tab.h
+grep -L 'The GHC Team' $W4/ghc/rts/*.hc
+```
+
+The `rm` deletes `ugen`'s generated lexer and parser. The `grep` should print nothing: the six `.hc` files in 4.02's
+runtime all carry the GHC team's header, because they're hand-written rather than generated.
+
+### Configure GHC 4.02
+
+Three small wrappers. Woody's GCC 2.95 looks for its preprocessor in a place Woody doesn't install it. `uname`
+claims to be a 32-bit machine. And `ghc` is our GHC 3.02, minus one timing flag it can't handle:
+
+```bash
+[ -e /usr/lib/gcc-lib/i386-linux/2.95.4/cpp ] || ln -s /usr/bin/cpp-2.95 /usr/lib/gcc-lib/i386-linux/2.95.4/cpp
+cat > /usr/local/bin/uname <<'EOF'
+#!/bin/sh
+case "$1" in -m|-p) echo i686;; *) exec /bin/uname "$@";; esac
+EOF
+cat > /usr/local/bin/ghc <<'EOF'
+#!/bin/sh
+args=""
+for a in "$@"; do case $a in -Rghc-timing) ;; *) args="$args $a";; esac; done
+exec /usr/src/ghc302-build/fptools/ghc/driver/ghc $args
+EOF
+chmod +x /usr/local/bin/uname /usr/local/bin/ghc
+```
+
+Woody's `sed` can't edit in place, but its Perl can. After `configure`, these lines do the following:
+- skip building the documentation
+- add the semicolons bison 1.35 wants
+- turn off profiling libraries
+- give every library compile a 300 MB heap
+
+```bash
+cd $W4
+./configure i386-unknown-linux --with-hc=$W3/driver/ghc > $W4/configure.log 2>&1
+perl -pi -e 's/ docs / /' ghc/Makefile
+perl -pi -e 's/(\{\s*\$\$\s*=\s*[^;{}]*?)\s*\}/$1; }/' ghc/compiler/parser/hsparser.y
+printf 'GhcLibWays =\nGhcLibHcOpts = -O -split-objs -odir $*\n' > mk/build.mk
+for f in ghc/lib/*/Makefile ghc/lib/Makefile; do perl -pi -e 's/-H\d+m/-H300m/g' $f; done
+perl -pi -e 's/^(SRC_HC_OPTS \+= -recomp -cpp -fglasgow-exts -fvia-C -Rghc-timing \$\(GhcLibHcOpts\))/$1 -H300m/' ghc/lib/std/Makefile
+```
+
+### Happy, then GHC 4.02
+
+GHC 3.02 compiles Happy. The `happy` wrapper replaces the stand-in, and gives the unoptimised Happy room to run:
+
+```bash
+cd $W4/happy
+make boot HC=$W3/driver/ghc HappyHcOpts= > $W4/happy-boot.log 2>&1
+make HC=$W3/driver/ghc HappyHcOpts= > $W4/happy.log 2>&1
+cat > /usr/local/bin/happy <<'EOF'
+#!/bin/sh
+skip=0; args=""
+for a in "$@"; do case $a in +RTS) skip=1;; -RTS) skip=0;; *) [ $skip = 0 ] && args="$args $a";; esac; done
+exec /usr/src/ghc402-build/fptools/happy/src/happy +RTS -H200m -K64m -RTS $args
+EOF
+chmod +x /usr/local/bin/happy
+ls -l $W4/happy/src/happy
+```
+
+Then GHC 4.02's tools, compiler, runtime and libraries. The output is long, so it goes to log files. To watch, run
+`docker exec woody tail -f /usr/src/ghc402-build/fptools/<name>.log` from another terminal.
+
+```bash
+cd $W4/glafp-utils && make boot all > $W4/glafp.log 2>&1
+cd $W4/ghc
+for d in utils includes driver; do (cd $d && make boot all) > $W4/$d.log 2>&1; done
+(cd utils && make -C unlit all && make -C hscpp all) > $W4/unlit.log 2>&1
+make boot > $W4/boot.log 2>&1
+cd $W4/ghc/compiler && make -k all > $W4/compiler.log 2>&1
+for n in 1 2 3; do [ -x hsc ] || make -k all > $W4/compiler.log 2>&1; done
+ls -l hsc
+cd $W4/ghc/rts && make -k all > $W4/rts.log 2>&1
+cd $W4/ghc/lib && make -k all > $W4/lib.log 2>&1
+cd $W4/ghc/lib/posix && make -k all HC_OPTS=-H300m > $W4/posix.log 2>&1
+```
+
+`make -k` keeps going past failures. The ones you'll get are in `PosixTTY`, which runs out of heap, and nothing
+needs it.
+
+The `for` line is there because our 3.02 compiler isn't perfectly reliable. About one full build in five, it
+crashes on one module with an nhc98 runtime error like `Trying to get tag from unevaluated node`. It's a different
+module each time, and the same module compiles fine when you try again. Running `make` again picks up where it
+stopped. I haven't tracked the cause down. The 3.02 compilers from two separate builds have identical code and data,
+and they read identical inputs, so the cause is something at run time, not in how the compiler was built.
+
+### Hello from 4.02
+
+```bash
+mkdir -p $SRC/ghc402-build/t && cd $SRC/ghc402-build/t
+cat > Main.hs <<'EOF'
+module Main where
+import List (sort)
+data T = A | B Int deriving (Show, Eq)
+main :: IO ()
+main = do
+  putStrLn "Hello from GHC 4.02, built by GHC 3.02, built by nhc98"
+  print (sort [5,3,9,1,3 :: Int], [A, B 3])
+  print (product [1..25 :: Integer], sum [1..100000 :: Int])
+EOF
+$W4/ghc/driver/ghc -H100m -o hello4 Main.hs
+./hello4 +RTS -K8m -RTS
+```
+
+The `-K8m` gives the program a bigger stack, because the lazy `sum` overflows the default 1 MB. You should see the
+three lines from the top of this post.
+
+
 ## Next
 
 That's the chain: Hugs to nhc98 to GHC 3.02 to GHC 4.02, with no GHC binary anywhere. In

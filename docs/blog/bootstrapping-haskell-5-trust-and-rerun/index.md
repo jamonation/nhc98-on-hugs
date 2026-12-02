@@ -63,25 +63,43 @@ You'll need:
 - about an hour and a half. On a modern server the whole chain took 87 minutes, and most of that is Hugs
   interpreting nhc98.
 
-The [repository](https://github.com/jamonation/nhc98-on-hugs) has a full copy-and-paste guide,
-[`BOOTSTRAP.md`](https://github.com/jamonation/nhc98-on-hugs/blob/main/BOOTSTRAP.md). It covers a Docker route,
-every stage run by hand, and a troubleshooting table. The short version:
+Parts [1](../bootstrapping-haskell-1-nhc98/#try-it-yourself), [2](../bootstrapping-haskell-2-ghc-302/#try-it-yourself),
+[3](../bootstrapping-haskell-3-the-where-bug/#try-it-yourself) and [4](../bootstrapping-haskell-4-ghc-402/#try-it-yourself)
+each end with every command for that step, ready to paste. The
+[repository](https://github.com/jamonation/nhc98-on-hugs) also has scripts that run all of them for you. With Docker,
+that's three commands:
 
-```bash
-# on your machine: fetch and check every input, then build a Woody root
-host$ git clone https://github.com/jamonation/nhc98-on-hugs && cd nhc98-on-hugs
-host$ bash usr/src/fetch-sources.sh ~/nhc-src
-host$ sudo bash usr/src/mkroot.sh /srv/woody ~/nhc-src
-host$ sudo chroot /srv/woody /bin/bash
+```shell
+git clone https://github.com/jamonation/nhc98-on-hugs && cd nhc98-on-hugs
+docker build -t nhc98-on-hugs .
+docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all
 ```
 
-```bash
-# inside Woody
-woody# cd /usr/src
-woody# bash bootstrap.sh nhc98     # Hugs -> nhc98            (about 59 minutes)
-woody# bash bootstrap.sh ghc302    # nhc98 -> GHC 3.02        (about 10 minutes)
-woody# bash bootstrap.sh ghc402    # GHC 3.02 -> GHC 4.02     (about 18 minutes)
+The `docker build` step takes a couple of minutes. It downloads every input and checks it against the hashes in the
+repository. Then it builds a Woody system from Debian's archive and copies in the scripts. There's no prebuilt
+image to trust. Everything Haskell is built by that last command.
+
+Without Docker, it's a chroot. On your machine, fetch and check every input, build a Woody root, and go into it:
+
+```shell
+git clone https://github.com/jamonation/nhc98-on-hugs && cd nhc98-on-hugs
+bash usr/src/fetch-sources.sh ~/nhc-src
+sudo bash usr/src/mkroot.sh /srv/woody ~/nhc-src
+sudo mount -t proc proc /srv/woody/proc
+sudo chroot /srv/woody /bin/bash
 ```
+
+Then, inside Woody, one command per part of the chain:
+
+```shell
+cd /usr/src
+bash bootstrap.sh nhc98     # Hugs -> nhc98            (about 59 minutes)
+bash bootstrap.sh ghc302    # nhc98 -> GHC 3.02        (about 10 minutes)
+bash bootstrap.sh ghc402    # GHC 3.02 -> GHC 4.02     (about 18 minutes)
+```
+
+[`BOOTSTRAP.md`](https://github.com/jamonation/nhc98-on-hugs/blob/main/BOOTSTRAP.md) explains each stage the scripts run, and
+has a troubleshooting table.
 
 Each part ends by running `verify.sh`, which compiles real programs and checks their output, including the
 garbage-collection test from [part 4](../bootstrapping-haskell-4-ghc-402/). If a stage fails, fix the cause and run
@@ -89,9 +107,9 @@ the same command again; finished stages are skipped.
 
 This is what the last run printed, in a brand-new Woody root, start to finish:
 
-```
+```text
 PASS scrubbed: no shipped compiled code left; Hugs parser.c regenerated; hugs evaluates 1+1
-PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); rebuilt with native libraries, stage 3 = stage 4 (md5 934ba6f598a820ab13c0da060cda5ba9); Hugs-built stage 0 differs in 3 bytes
 PASS ghc302: install program, GC-heavy program (gcc 2.7)
 PASS ghc402: GHC 4.02 compiles and runs a program
 ```

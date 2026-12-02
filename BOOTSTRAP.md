@@ -37,6 +37,36 @@ Everything else that ships *generated or compiled* inside a source tarball is de
 anything is built: 1101 `.hc` files and 131 `.o`/`.a` files in nhc98 and Hugs' `parser.c`, the lexer and parser
 C files in GHC 3.02 and 4.02.
 
+## The short way: Docker
+
+If you have Docker on an x86_64 Linux host (or Docker Desktop on an Intel Mac or PC), the repository's `Dockerfile`
+does sections 1 and 2 for you. It runs `fetch-sources.sh`, so every input is hash-checked. It then debootstraps
+Woody from `archive.debian.org`, without `--privileged`, and copies the scripts and inputs into `/usr/src`. The image
+contains no Haskell binary. The compilers are built when you run `bootstrap.sh`:
+
+```
+host$ git clone https://github.com/jamonation/nhc98-on-hugs && cd nhc98-on-hugs
+host$ docker build -t nhc98-on-hugs .                          # about 2 minutes
+host$ docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all  # about 90 minutes
+```
+
+You should see, among the stage lines:
+
+```
+PASS scrubbed: no shipped compiled code left; Hugs parser.c regenerated; hugs evaluates 1+1
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); rebuilt with native libraries, stage 3 = stage 4 (md5 934ba6f598a820ab13c0da060cda5ba9); Hugs-built stage 0 differs in 3 bytes
+PASS ghc302: install program, GC-heavy program (gcc 2.7)
+PASS ghc402: GHC 4.02 compiles and runs a program
+```
+
+To watch progress from another shell, use
+`docker exec woody tail -f /usr/src/logs/timings`. If a stage fails, `docker start -ai woody` reruns `bootstrap.sh all`
+in the same container, and the finished stages are skipped. For a shell in the finished root, run
+`docker commit woody nhc98-on-hugs:done && docker run -it --rm nhc98-on-hugs:done`. To bake the compilers into a
+local image in one step, run `docker build --target built -t nhc98-on-hugs:built .`.
+
+The rest of this guide does the same thing by hand, one step at a time.
+
 ## 1. Get the sources
 
 `fetch-sources.sh` downloads the six inputs, builds `happy-1.6.tar.gz` from a pinned git tree, checks every
@@ -83,16 +113,17 @@ woody# cd /usr/src && ls
 
 ### Route B: Docker (no debootstrap on the host)
 
-`mkroot.sh` runs inside a privileged Debian container, then you import the root as an image.
+The `Dockerfile` makes the same root as `mkroot.sh`. It repeats section 1's fetch and hash checks inside the build,
+so it doesn't use `~/nhc-src`.
 
 ```
-host$ sudo mkdir -p /var/tmp/woody-root
-host$ sudo docker run --rm --privileged -e MKROOT_IN_DOCKER=1 -v "$PWD":/repo \
-        -v ~/nhc-src:/dl -v /var/tmp/woody-root:/root-out debian:bookworm bash /repo/usr/src/mkroot.sh /root-out /dl
-host$ sudo tar --numeric-owner -C /var/tmp/woody-root -c . | docker import -c 'CMD ["/bin/bash"]' - woody-bootstrap:clean
-host$ docker run -it --name woody woody-bootstrap:clean
+host$ docker build -t nhc98-on-hugs .
+host$ docker run -it --name woody nhc98-on-hugs
 woody# cd /usr/src && ls
 ```
+
+(`mkroot.sh` also runs inside a privileged Debian container, if you'd rather have the root as a directory on the
+host. See the comment at the top of the script.)
 
 You should see, in `/usr/src`:
 
@@ -134,7 +165,8 @@ PASS scrubbed: no shipped compiled code left; Hugs parser.c regenerated; hugs ev
 [build compiler] done in 677s
 [build base] done in 324s
 [build selfhost] done in 270s
-PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+[build fullself] done in 581s
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); rebuilt with native libraries, stage 3 = stage 4 (md5 934ba6f598a820ab13c0da060cda5ba9); Hugs-built stage 0 differs in 3 bytes
 ...
 [ghc302 hsc] done in 342s
 [ghc302 libs] done in 245s
@@ -207,18 +239,26 @@ woody# bash build.sh hsc2hs base libs link
 `link` produces the first native `nhc98comp`.
 
 ```
-woody# bash build.sh selfhost
+woody# bash build.sh selfhost fullself
 woody# bash verify.sh nhc98
 ```
 `selfhost` rebuilds the compiler twice with a native `nhc98comp` (no Hugs): stage 1 is built by the compiler `link`
 produced, stage 2 by stage 1, and the two must be byte-identical (a fixpoint). The Hugs-built compiler differs from
 both in exactly 3 bytes, the default heap size embedded by the stock build flags, which Hugs cannot take; the stage
-reports that number. `verify.sh nhc98` repeats the comparison.
+reports that number.
+
+`fullself` removes what is left of Hugs' work. It rebuilds the Prelude, `hmake` and the four libraries with the
+native compiler (keeping the hand-written `src/prelude/Main.hi`), and compares every new object with the Hugs-built
+one by content: code, data, relocations and symbols. Expect `Prelude: 761 objects, 739 identical, 22 differ only in an
+embedded source path, 0 other`, and every `hmake` and library object identical. (`hugs-nhc` passes absolute file
+names, and nhc98 puts the file name into pattern-match error messages.) Then it builds stage 3 with stage 2 against
+the native libraries, and stage 4 with stage 3. The two must be byte-identical. Only `hsc2hs`, a preprocessor that
+Hugs runs over two `base` modules, still involves Hugs. `verify.sh nhc98` repeats both comparisons.
 
 You should see:
 
 ```
-PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); Hugs-built stage 0 differs in 3 bytes
+PASS nhc98: nhc98comp is a fixpoint (stage 1 = stage 2, md5 b71f17022e2422dc48109af003f79bc5); rebuilt with native libraries, stage 3 = stage 4 (md5 934ba6f598a820ab13c0da060cda5ba9); Hugs-built stage 0 differs in 3 bytes
 ```
 
 **GHC 3.02 (`ghc302.sh`)**
@@ -351,6 +391,8 @@ PASS ghc402: GHC 4.02 compiles and runs a program
 | `mv: cannot overwrite directory ../hugsdir/programs/cpphs` while building Hugs | Hugs' own packaging step is not rerunnable over a finished tree | `build.sh hugs` now starts with `make distclean`; just rerun the stage |
 | `Hunk #1 FAILED` from `build.sh patches` | you ran `patches` again *after* `preprocess` rewrote a patched file in place | do not rerun it by hand; `bootstrap.sh` skips stamped stages. To redo from the start, use a fresh root |
 | `FAIL: stage 1 and stage 2 differ` from `selfhost` | the native compiler is not a fixpoint: a real bug, or a changed source between the two rounds | keep `/usr/src/logs/build.selfhost.log` and compare `nhc98comp.stage1` with `nhc98comp` (`cmp -l`) |
+| `DIFFERS: ...` or `FAIL: stage 3 and stage 4 differ` from `fullself` | an object compiled by the native nhc98 is not the one Hugs-interpreted nhc98 produced, or the all-native compiler is not a fixpoint | keep `/usr/src/logs/build.fullself.log`; the Hugs-built objects are kept in `/usr/src/nhc98-1.22/hugs-built` for `objdump -s -r` comparison |
+| `hsc missing after make ...; retry 1` in the ghc402 log | our nhc98-built 3.02 `hsc` occasionally crashes on one module (`Trying to get tag from unevaluated node`, `Ix.Int.index: Index out of range`), about one full 4.02 compiler build in five, a different module each time | none: `ghc402.sh compiler` reruns `make` up to three times; the crashed modules are listed in `/usr/src/logs/c402.retries.log` |
 | `FAIL PosixTTY`, `FAIL Readline`, `FAIL Regex` in the logs | expected: they need system libraries or more heap than the build gives them; the chain does not use them | none |
 
 ## Woody quirks for people editing the scripts

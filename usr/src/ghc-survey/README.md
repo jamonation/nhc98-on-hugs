@@ -12,8 +12,9 @@ Everything here was found by experiment; nothing is guessed. Where something is 
 Everything below ran in one Debian Woody (i386) container, from the pristine nhc98 and Hugs sources, with no GHC binary:
 
 ```
-build.sh hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost
-# nhc98 is now self-hosted (patched with RenameWhereShadow + LexicalRCurl; rebuilt twice: byte-identical)
+build.sh hugs runtime wrappers patches preprocess script prelude hmake hmakerc compiler hsc2hs base libs link selfhost fullself
+# nhc98 is now self-hosted (patched with RenameWhereShadow + LexicalRCurl; rebuilt twice: byte-identical; then Prelude,
+# hmake and libraries rebuilt natively and the compiler twice more: byte-identical again)
 curl -O https://downloads.haskell.org/~ghc/3.02/ghc-3.02-src.tar.gz     # sha256 d4a10cc2...ab2; put it in /usr/src
 ghc302.sh unpack tools parser glue cpphs hsc libs rts cstage hello      # prints: Hello from nhc98-built GHC 3.02
 ```
@@ -37,10 +38,13 @@ Not yet linked in the hello test: `exts`/`concurrent`/`posix`/`misc` objects (th
 | GHC 0.29 (binary) -> 2.05 and 2.10 (both built by 0.29); 2.10 -> 3.02 | **done** (with binaries, see 4) | `chain-0.29/` |
 | 2.10 builds 3.02 `hsc` | **done** | `chain-0.29/build-302-with-210.sh`; the reference used to find the renamer bug |
 
-The decision to target **3.02 and not 0.29** with nhc98 was made on evidence: nhc98 compiled only 5 of 117 modules of 0.29's
-compiler (it is Haskell 1.2 and distributed as `.hc` files, or built with GHC/HBC), but 130 of 144 of 3.02's
-before any work, because 3.02 is mostly Haskell 1.4. The 0.29 -> 2.x -> 3.x chain is therefore only needed as a *reference*
-and to show a path exists; nhc98 -> 3.02 skips it.
+The decision to target **3.02 and not 0.29** with nhc98 was made on evidence. 3.02: 44 of 206 modules untouched, then 130
+of 144 merged modules after merging cycles and fixing a few root causes (146 of 156 in the end). 0.29: 5 of 117 after a
+similar first round, with 102 blocked behind one cycle needing Haskell 1.2 library shims and Dialogue I/O; 0.29 is
+Haskell 1.2 and ships its parser only as generated C. **2.x was never surveyed**: it is the same Haskell 1.3/1.4-plus-
+extensions source as 3.02 (no easier for nhc98), 3.02 would still need 2.10 to build it, and 2.x has no source tarball
+(git history only). The 0.29 -> 2.x -> 3.x chain is therefore only needed as a *reference* and to show a path exists;
+nhc98 -> 3.02 skips it. Details: WRITEUP.md section 3.
 
 ## 2. Purity ledger (what is a seed, what is derived)
 
@@ -174,8 +178,8 @@ unfolding template got an extra lambda.
 Fixes:
 * `patches/RenameWhereShadow.patch` — the real fix: `renameFun`, `renameDeclAlt`, `renameCaseAlt` rename patterns first.
   Rebuild nhc98's compiler with it (`hmake -hc=$N/script/nhc98 ... -H64M MainNhc98` in `src/compiler98`) and the 3.02 `hsc`
-  works **without** any workaround. (Not yet re-run: nhc98's own full bootstrap with the patch.)
-* `fixes/OccurAnal.pl` — an equivalent local workaround for an unpatched nhc98; no longer needed with the patch.
+  works **without** any workaround. (Since re-run end to end with the patch: `bootstrap.sh all` passes, and nhc98 reaches its fixed point.)
+* `fixes/OccurAnal.pl` (added in commit 53c8d76), an equivalent workaround on GHC's side, was still applied alongside the patch; removed as redundant.
 * `fixes/UniqFM.pl` — `shiftR_` must floor like GHC's arithmetic shift (nhc98's `quot` truncates; `Int` is 32 bit). Fidelity fix.
 
 Library flags: `libbuild.pl` reads `<Mod>_HC_OPTS` from the library Makefile (e.g. `PrelMain` needs `-fno-prune-tydecls`; the
