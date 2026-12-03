@@ -5,7 +5,8 @@ top-level README. rekado's post stops at a working nhc98 runtime and Prelude. Th
 
 1. finish nhc98 and make it self-hosting (it compiles itself, byte-identical),
 2. use that nhc98 to compile **GHC 3.02's compiler** (`hsc`) and libraries, with no prebuilt GHC binary,
-3. use the resulting GHC 3.02 to compile **GHC 4.02**, which then compiles and runs programs.
+3. use the resulting GHC 3.02 to compile **GHC 4.02**, which then compiles and runs programs, and rebuilds itself to a
+   fixed point.
 
 At the end of step 3 we are on the normal GHC bootstrap path: every later GHC was built by an earlier one.
 
@@ -17,6 +18,9 @@ Hugs (2006) ──interprets──▶ nhc98 1.22's compiler ──▶ native nhc
                                                                                       │ compiles
                                                                                       ▼
                                                                     GHC 4.02 (hsc, rts, libraries)
+                                                                                      │ compiles itself, twice
+                                                                                      ▼
+                                                                    GHC 4.02 stage 2 = stage 3
 ```
 
 Everything here was done in a Debian Woody (3.0, i386) container; every step is a script in `usr/src/`
@@ -35,7 +39,7 @@ here, are listed once, up front:
 | Debian *potato* `gcc272` 2.7.2.3 | a second, older gcc | same; **required** from step 3 on (section 6) |
 | Hugs98 (Sep 2006) | the interpreter that starts nhc98 | the same seed rekado used |
 | an i386 userland on an x86_64 kernel | `docker run --platform linux/386`-style container; `uname -m` is faked | all these compilers target i386 |
-| GHC 3.02's shipped `compiler/rename/ParseIface.hs` | Happy output | 3.02 ships it; Happy 1.5 is not available. 4.02 does **not** ship it, and there we build Happy 1.6 ourselves |
+| GHC 3.02's shipped `compiler/rename/ParseIface.hs` | Happy output | 3.02 ships it. A Happy built from source by nhc98 now exists before 3.02 (section 7), but is not used for this file yet. 4.02 does **not** ship it, and there Happy generates it |
 | hand-written `ghc/rts/*.hc` in 4.02 (6 files) | in 4.x these are hand-written C-- with STG macros (each carries a "The GHC Team" header), not compiler output; `ghc402.sh scrub` lists them as `KEEP` |
 | source tarballs | `ghc-3.02-src.tar.gz` `d4a10cc2…ab2`, `ghc-4.02-src.tar.gz` `29e35491…d95`, Happy 1.6 = git commit `d6cc549` (1998-08-27) | pinned by hash/commit |
 
@@ -179,6 +183,23 @@ This is the step that made the rest of the history ordinary. Differences from 3.
 * **Happy.** 4.02 does not ship `ParseIface.hs`; it generates it with Happy. We build **Happy 1.6** (git `d6cc549`) with
   our 3.02 (without `-O`) and generate the file. It needs a large heap and stack (`-H200m -K64m`) because it is compiled
   without optimisation; the Makefile's `+RTS -K2m -H10m` crashes it.
+* **Happy's own parser.** Happy's grammar-file parser, `src/Parser.hs`, ships as Happy output (Happy 1.3 made 1.6's;
+  every release back to 0.8 in 1996 ships one), so building Happy from it would put a generated file in the chain.
+  `happy.sh` (run between nhc98 and 3.02) avoids it. A hand-written recursive-descent parser for `Parser.ly`
+  (`happy/Parser.lhs`: about 175 lines of Haskell 98 and a guide to checking it) builds happy0 with nhc98. It parses
+  exactly like the shipped parser on 6066 variants of 14 grammar files, broken ones included (`happy/ParseCmp.hs`).
+  happy0 generates `Parser.hs`; nhc98 builds happy1 from it; happy1 regenerates it byte-identically (fixed point).
+  happy0, happy1 and a reference Happy built from the shipped file agree on all 216 output files (14 grammars, 4 modes,
+  LALR info dumps). Five source fixes were needed (`happy/fixes.pl`); two repair Happy's non-GHC code paths, which had
+  never been compiled. The 4.02 build then compiles Happy with 3.02 from the generated `Parser.hs`, and its
+  `ParseIface.hs` is byte-identical to the nhc98-built Happy's.
+* **Happy with a second compiler.** MicroHs (a combinator-based compiler with its own C runtime, nothing in common
+  with nhc98's code generator) builds the same Happy from the same hand-written parser, with seven one-line shims for
+  the Haskell 98 module names (`happy/mhs/`). ParseCmp agrees on all 14 grammars; MicroHs's happy0 generates the same
+  `Parser.hs` as nhc98's (md5 `13ccbef4…`); its happy1 regenerates it (fixed point); and both produce the same 216
+  output files byte for byte. Caveats: that MicroHs was built from its shipped `generated/mhs.c`, not from Hugs (it can
+  be: andreabedini's ghc-bootstrap reproduces `mhs.c` from Hugs byte for byte), and MicroHs and nhc98 both descend
+  from Hugs, so this is two code generators and runtimes, not two independent roots.
 * **bison 1.35** (Woody) wants `;` before `}` in grammar actions that `byacc` accepted; a one-line `perl -pi` on `hsparser.y`.
 * **Host detection.** The kernel is x86_64 and `config.guess` says so; a `uname` shim returns `i686`.
 * **`-Rghc-timing`** makes the driver expect an rts statistics file that the (nhc98-built) 3.02 `hsc` can't write;
@@ -198,14 +219,36 @@ Hello from GHC 4.02, built by GHC 3.02, built by nhc98
 
 (`705082704` is `sum [1..100000]` in 32-bit `Int`.)
 
+**4.02 rebuilds itself.** `ghc402.sh selfhost` takes that 4.02 (stage 1, built by 3.02), builds 4.02 again from a fresh
+tarball with it (stage 2), and builds it once more with stage 2 (stage 3), libraries included. Stages 2 and 3 are
+identical: the stripped `hsc`, all 235 compiler objects and 210 compiler interfaces, all 8 libraries (about 7,600
+objects) and their 99 interfaces. Whatever 3.02 got wrong compiling stage 1 does not reach the compiler 4.02 makes of
+itself. Two things had to change for that comparison to be possible:
+
+* **Heap limit.** An `hsc` linked with 4.02's own runtime (stage 2 on) has a maximum heap, 64 MB by default, and refuses a
+  heap size (`-H`) above it; 3.02's runtime, which stage 1 has, had no maximum. The script passes `-optCrts-M600m` to
+  those.
+* **Archive order.** 4.02 archives split-object libraries in the order `find` lists the pieces, which is the file
+  system's order: every member was identical between stages 2 and 3 but in a different order, so `hsc`, linked with
+  them, differed in 112 bytes of layout. `mk/target.mk` now sorts the list.
+
+The whole self-host takes about 4 minutes: a 4.02 compiled by 4.02 is far faster than the nhc98-built 3.02.
+
 ## 8. What is not finished
 
 * `-O` with our 3.02 `hsc` hits "lookupBindC: no info" on some modules (found compiling Happy). Everything above is built
   without `-O`, so the compilers are slow and memory-hungry, but they work.
 * `PosixTTY` runs out of heap in the 4.02 build; `Regex`, `Readline`, Socket need system libraries. None are needed for the chain.
-* The 3.02 `hsc` was compiled by nhc98 and the 4.02 `hsc` by that, but neither has **rebuilt itself** (no fixpoint check for GHC).
+* 4.02 is a fixed point (section 7), but 3.02 has not **rebuilt itself**. That would show whether the occasional crash of
+  the nhc98-built 3.02 is nhc98 miscompiling it, and a self-built 3.02 could be compared with the one the 0.29 → 2.10 →
+  3.02 chain makes, which starts from different binaries.
 * Only the first jump (3.02 → 4.02) is done. 4.04 → 4.06 → 4.08 → 5.x → 6.x … are the next links; the sources are in the same
   place (`downloads.haskell.org/~ghc/<ver>/ghc-<ver>-src.tar.gz`).
+* GHC 3.02 still compiles its shipped `ParseIface.hs`; the nhc98-built Happy could regenerate it (next step).
+* The MicroHs that cross-checks Happy is built from its shipped `generated/mhs.c`; building it from Hugs is next.
+* Past 4.02, GHC's parser (from about 4.08) and lexer (from about 6.2) are Happy and Alex grammars. Newer Happys can be
+  generated step by step by ours; Alex ships its own scanner as Alex output (`Scan.hs`) and needs the same treatment
+  Happy got.
 * The seeds in section 1 remain.
 
 ## 9. Reproduce it
@@ -213,9 +256,10 @@ Hello from GHC 4.02, built by GHC 3.02, built by nhc98
 The whole chain, from a Linux x86_64 host and this repository to a working GHC 4.02, is scripted and has a
 copy-and-paste guide: **[BOOTSTRAP.md](../../../BOOTSTRAP.md)** (`fetch-sources.sh`, `mkroot.sh`, `bootstrap.sh`, `verify.sh`).
 
-Measured in a clean-room run on a 12-core x86_64 server (`bootstrap.sh all`, 87 minutes in all): nhc98 about 59 minutes
-(34 of them the Prelude, compiled by nhc98 interpreted under Hugs), GHC 3.02 about 10 minutes (`hsc` 6, libraries 4), GHC 4.02
-about 18 minutes (the compiler 16). Earlier estimates in this file ("hours") were pessimistic.
+Measured in a clean-room run on a 12-core x86_64 server (`bootstrap.sh all`, 46 minutes in all, with the parallel
+stages): nhc98 about 29 minutes (12 of them the Prelude, compiled by nhc98 interpreted under Hugs), Happy 3, GHC 3.02 about
+5 (`hsc` and libraries 2 each), GHC 4.02 about 9 (the compiler 4, the self-host 3). One job at a time (`JOBS=1`) the
+chain took 87 to 102 minutes. Earlier estimates in this file ("hours") were pessimistic.
 
 ## 10. Things that cost time, for the next person
 

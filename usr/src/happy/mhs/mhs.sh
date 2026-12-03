@@ -1,0 +1,113 @@
+#!/bin/bash
+# The MicroHs side of the Happy check: MicroHs, a compiler with a different code generator and
+# runtime from nhc98's, builds Happy 1.6 from the same hand-written parser, and must get the same
+# results as the nhc98 side (happy.sh) byte for byte.
+#
+# Runs in a Debian Bookworm container, not in the Woody root: MicroHs's runtime needs a C99
+# compiler. It expects:
+#   /work/happy        usr/src/happy from this repo (Parser.lhs, ParseCmp.hs, mhs/)
+#   /work/happy-build  /usr/src/happy-build from the Woody root, after `bootstrap.sh happy`
+#                      (Happy's fixed sources, the grammar corpus, the nhc98 Happys' outputs)
+# See BOOTSTRAP.md ("Happy with MicroHs") for the docker commands.
+#
+# Usage: mhs.sh [stage...]      setup boot self compare (default: all four, in order)
+#   setup    MicroHs at a pinned commit, built with `make` from its shipped generated/mhs.c
+#   boot     happy0: MicroHs + Parser.lhs; ParseCmp, compiled by MicroHs, must find the
+#            hand-written parser identical to the shipped one on every grammar
+#   self     happy0 generates Parser.hs from Parser.ly: it must equal the nhc98 happy0's
+#            (happy-build/Parser.hs.1); happy1, built from it, must regenerate it (fixed point)
+#   compare  MicroHs happy0 and happy1 on every grammar in every output mode: identical to the
+#            nhc98-built Happys (happy-build/out/seed, boot and self agree, so seed is compared)
+set -eu
+MHS_COMMIT=a67e2c45ff29dcb8cbb0c5f8ca8359250921e29f   # MicroHs 0.17.3.0, 2026-12-01
+MHS_REPO=https://github.com/augustss/MicroHs.git
+W=/work
+H=$W/happy-build
+M=$W/mhs-build
+SHIMS=$W/happy/mhs/shims     # Char, Array, IO, ...: MicroHs has only the hierarchical names
+export PATH=/opt/MicroHs/bin:$PATH   # mhs -XCPP runs MicroHs's own cpphs from here
+RUN="+RTS -H100M -K16M -RTS" # heap in cells: ParseCmp on GHC's ParseIface.y needs more than the default
+log() { echo "==> $*"; }
+
+# Happy's modules (HS_SRCS in src/Makefile), without Parser; as in happy.sh
+MODS="Version.hs GenUtils.lhs Set.lhs ParseMonad.lhs Lexer.lhs AbsSyn.lhs Grammar.lhs First.lhs
+      LALR.lhs Target.lhs ProduceCode.lhs Info.lhs GetOpt.lhs Main.lhs"
+
+build_happy() { # <dir> <parser source>: MicroHs compiles Happy with that parser into <dir>/happy
+  local d=$M/$1 p=$2 m
+  rm -rf $d && mkdir -p $d && cd $d
+  for m in $MODS; do cp $H/happy/src/$m .; done
+  case $p in *.lhs) cp $p Parser.lhs;; *) cp $p Parser.hs;; esac
+  mhs -XCPP -i. -i$SHIMS Main -ohappy > build.log 2>&1 || { tail -30 build.log; exit 1; }
+  ls -l happy
+}
+
+stage_setup() {
+  log "MicroHs $MHS_COMMIT"
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    gcc libc6-dev make git ca-certificates > /dev/null
+  if [ "`git -C /opt/MicroHs rev-parse HEAD 2>/dev/null`" != $MHS_COMMIT ]; then
+    rm -rf /opt/MicroHs && git init -q /opt/MicroHs && cd /opt/MicroHs
+    git fetch -q --depth 1 $MHS_REPO $MHS_COMMIT && git checkout -q FETCH_HEAD
+  fi
+  cd /opt/MicroHs && make > $W/mhs-make.log 2>&1 || { tail -20 $W/mhs-make.log; exit 1; }
+  mhs --version
+}
+
+stage_boot() {
+  [ -s $H/Parser.hs.1 ] || { echo "$H is not a finished happy-build (run bootstrap.sh happy in the Woody root)"; exit 1; }
+  log "happy0: MicroHs + the hand-written parser"
+  build_happy boot $W/happy/Parser.lhs
+  log "the hand-written parser against the shipped one, compiled by MicroHs"
+  rm -rf $M/parsecmp && mkdir -p $M/parsecmp && cd $M/parsecmp
+  cp $H/happy/src/ParseMonad.lhs $H/happy/src/Lexer.lhs $H/happy/src/AbsSyn.lhs \
+     $H/happy/src/GenUtils.lhs $W/happy/Parser.lhs .
+  cp $W/happy/ParseCmp.hs Main.hs        # mhs wants the Main module in Main.hs
+  sed 's/^module Parser (/module SeedParser (/' $H/happy/src/Parser.hs > SeedParser.hs
+  mhs -XCPP -i. -i$SHIMS Main -oParseCmp > build.log 2>&1 || { tail -30 build.log; exit 1; }
+  local g n ok
+  for g in `ls $H/corpus`; do ./ParseCmp $RUN $H/corpus/$g > $g.log 2>&1 & done
+  wait
+  for g in `ls $H/corpus`; do cat $g.log; done | tee $M/parsecmp.log
+  n=`ls $H/corpus | wc -l`
+  ok=`grep -c '^ParseCmp: no differences' $M/parsecmp.log || true`
+  [ $ok = $n ] || { echo "under MicroHs the hand-written parser differs from the shipped one ($ok of $n grammars agree)"; exit 1; }
+}
+
+stage_self() {
+  log "happy0 generates Parser.hs; happy1 is built from it and generates it again"
+  cd $M
+  boot/happy --template $H/happy/templates $H/corpus/Parser.ly -o $M/Parser.hs.1
+  cmp $M/Parser.hs.1 $H/Parser.hs.1 || { log "FAIL: MicroHs happy0 generates a different Parser.hs than nhc98 happy0"; exit 1; }
+  log "SAME: Parser.hs from MicroHs happy0 = from nhc98 happy0 (md5 `md5sum < $M/Parser.hs.1 | cut -c1-32`)"
+  build_happy self $M/Parser.hs.1
+  cd $M && self/happy --template $H/happy/templates $H/corpus/Parser.ly -o $M/Parser.hs.2
+  cmp $M/Parser.hs.1 $M/Parser.hs.2 || { log "FAIL: MicroHs happy1 generates a different Parser.hs"; exit 1; }
+  log "FIXPOINT: Parser.hs generated by MicroHs happy0 = by MicroHs happy1"
+}
+
+stage_compare() {
+  log "MicroHs happy0 and happy1 on every grammar, in every output mode"
+  local h g mode fl n
+  for h in boot self; do      # same arguments and relative paths as happy.sh, so file names match
+    ( rm -rf $H/out/mhs-$h && mkdir -p $H/out/mhs-$h && cd $H/out/mhs-$h
+      for g in `ls $H/corpus`; do
+        for mode in plain g a gc; do
+          case $mode in plain) fl="";; g) fl="-g";; a) fl="-a";; gc) fl="-g -c";; esac
+          $M/$h/happy --template ../../happy/templates $fl ../../corpus/$g \
+            -o $g.$mode.hs --info=$g.$mode.info > $g.$mode.out 2>&1 && echo ok > $g.$mode.status || echo "failed $?" > $g.$mode.status
+        done
+      done ) &
+  done
+  wait
+  cd $H/out
+  n=`ls seed | wc -l`
+  for h in boot self; do
+    diff -r seed mhs-$h > $M/compare-$h.diff || { head -40 $M/compare-$h.diff; log "FAIL: MicroHs Happy ($h) differs from the nhc98 Happys"; exit 1; }
+  done
+  log "IDENTICAL: MicroHs happy0 and happy1 agree with the nhc98-built Happys on all $n output files"
+}
+
+[ $# -gt 0 ] || set -- setup boot self compare
+for stage in "$@"; do "stage_$stage"; done

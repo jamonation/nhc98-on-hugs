@@ -1,6 +1,6 @@
 #!/bin/bash
 # Milestone checks, run inside the Woody root.
-# Usage: verify.sh scrubbed|nhc98|ghc302|ghc402
+# Usage: verify.sh scrubbed|nhc98|happy|ghc302|ghc402
 # Prints "PASS PART: ..." or "FAIL PART: ..." and exits to match.
 SRC=/usr/src
 NHCDIR=$SRC/nhc98-1.22
@@ -9,7 +9,8 @@ LIB=$NHCDIR/lib/x86_64-Linux
 W3=$SRC/ghc302-build
 T3=$W3/fptools/ghc
 W4=$SRC/ghc402-build/fptools
-part=${1:?usage: verify.sh scrubbed|nhc98|ghc302|ghc402}
+LOG=$SRC/logs
+part=${1:?usage: verify.sh scrubbed|nhc98|happy|ghc302|ghc402}
 
 pass() { echo "PASS $part: $*"; exit 0; }
 fail() { echo "FAIL $part: $*"; exit 1; }
@@ -76,6 +77,30 @@ check_ghc302() {
   pass "install program, GC-heavy program (gcc 2.7)"
 }
 
+check_happy() {
+  HB=$SRC/happy-build
+  for f in Parser.hs.1 Parser.hs.2 boot/Main self/Main seed/Main; do
+    [ -s $HB/$f ] || fail "$HB/$f is missing: run happy.sh first"
+  done
+  # happy0 was built from the hand-written parser, and from no Happy-generated file
+  cmp $HB/boot/Parser.lhs $SRC/happy/Parser.lhs > /dev/null || fail "happy0 was not built from happy/Parser.lhs"
+  [ -f $HB/boot/Parser.hs ] && fail "happy0's build directory contains a Parser.hs"
+  # happy1 was built from what happy0 generated, and generates the same again
+  cmp $HB/self/Parser.hs $HB/Parser.hs.1 > /dev/null || fail "happy1 was not built from happy0's Parser.hs"
+  cmp $HB/Parser.hs.1 $HB/Parser.hs.2 > /dev/null || fail "happy1 generates a different Parser.hs than happy0: no fixpoint"
+  for d in seed boot self; do
+    grep "^happy " $HB/$d/build.log > /dev/null && fail "hmake ran happy while building $d"
+  done
+  ng=`ls $HB/corpus | wc -l | tr -d " "`
+  nok=`grep -c "^ParseCmp: no differences" $LOG/happy-parsecmp.log`
+  [ "$nok" = "$ng" ] || fail "the hand-written parser does not parse exactly like the shipped one ($nok of $ng grammars agree)"
+  n=`ls $HB/out/seed | wc -l | tr -d " "`
+  [ "$n" -gt 200 ] || fail "only $n output files in $HB/out/seed: run happy.sh compare"
+  diff -r $HB/out/seed $HB/out/boot > /dev/null || fail "happy0 and the shipped-parser Happy produce different output"
+  diff -r $HB/out/seed $HB/out/self > /dev/null || fail "happy1 and the shipped-parser Happy produce different output"
+  pass "Happy built by nhc98 from a hand-written parser; regenerated Parser.hs is a fixpoint (md5 `md5sum < $HB/Parser.hs.1`); happy0, happy1 and the shipped-parser Happy agree on $n output files"
+}
+
 check_ghc402() {
   [ -x $W4/ghc/driver/ghc ] || fail "$W4/ghc/driver/ghc is missing: run ghc402.sh first"
   d=$SRC/ghc402-build/t/verify; rm -rf $d; mkdir -p $d; cd $d
@@ -93,14 +118,31 @@ HS
   out=$(./hello4 +RTS -K8m -RTS 2>&1)
   want=$(printf 'Hello from GHC 4.02, built by GHC 3.02, built by nhc98\n([1,3,3,5,9],[A,B 3])\n(15511210043330985984000000,705082704)')
   [ "$out" = "$want" ] || { echo "$out"; fail "hello program printed the wrong output"; }
-  pass "GHC 4.02 compiles and runs a program"
+  # 4.02's interface parser came from the 3.02-built Happy; the nhc98-built one must agree
+  pi=$W4/ghc/compiler/rename/ParseIface.hs
+  cmp $pi $SRC/happy-build/out/self/ParseIface402.y.g.hs > /dev/null \
+    || fail "ParseIface.hs from the 3.02-built Happy differs from the nhc98-built Happy's"
+  head -1 $W4/happy/src/Parser.hs | grep 'Happy Version 1.6' > /dev/null \
+    || fail "the 3.02-built Happy was not built from the Parser.hs happy.sh generated"
+  # 4.02 rebuilt itself twice (ghc402.sh selfhost): stage 2 and stage 3 must be identical
+  s2=$SRC/ghc402-stage2/fptools/ghc; s3=$SRC/ghc402-stage3/fptools/ghc
+  [ -x $s2/compiler/hsc ] && [ -x $s3/compiler/hsc ] || fail "no stage 2 or stage 3 hsc: run ghc402.sh selfhost"
+  strip -o $d/hsc2 $s2/compiler/hsc && strip -o $d/hsc3 $s3/compiler/hsc
+  cmp $d/hsc2 $d/hsc3 > /dev/null || fail "the hsc 4.02 built (stage 2) differs from the one it built in turn (stage 3)"
+  grep '^==> FIXPOINT: stage 2 = stage 3' $LOG/ghc402.selfhost.log > /dev/null \
+    || fail "ghc402.sh selfhost did not find stage 2 = stage 3 (see $LOG/ghc402.selfhost.log)"
+  [ `grep -c '^Hello from GHC 4.02' $LOG/ghc402.selfhost.log` = 2 ] \
+    || fail "the stage 2 and stage 3 compilers did not both run the hello program"
+  fix=`sed -n 's/^==> FIXPOINT: stage 2 = stage 3: //p' $LOG/ghc402.selfhost.log`
+  pass "GHC 4.02 compiles and runs a program; its ParseIface.hs is identical whether Happy was built by GHC 3.02 or nhc98; 4.02 rebuilt by itself is a fixpoint (stage 2 = stage 3: $fix; stripped hsc md5 `md5sum < $d/hsc2 | cut -c1-32`)"
 }
 
 GCITER=1000000
 case $part in
   scrubbed) check_scrubbed;;
   nhc98) check_nhc98;;
+  happy) check_happy;;
   ghc302) check_ghc302;;
   ghc402) check_ghc402;;
-  *) echo "usage: verify.sh scrubbed|nhc98|ghc302|ghc402"; exit 2;;
+  *) echo "usage: verify.sh scrubbed|nhc98|happy|ghc302|ghc402"; exit 2;;
 esac

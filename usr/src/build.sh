@@ -14,7 +14,7 @@ export PATCHES=$SRC/patches
 export MACHINE=x86_64-Linux     # nhc98's name for this target; binaries are i386
 LIB=$NHCDIR/lib/$MACHINE
 
-JOBS=$(grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 1)
+JOBS=${JOBS:-$(grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 1)}   # JOBS=1: one job at a time
 log() { echo "==> $*"; }
 
 # GNU sed on Woody has no -i; this does the same thing safely.
@@ -195,12 +195,39 @@ stage_script() {
   grep -n -E '^(GREENCARD|CPPHS|PRAGMA)=' script/nhc98
 }
 
-stage_prelude() {
-  log "build the prelude with nhc98's compiler running under Hugs (slow: hours)"
+# make for the Prelude, in parallel: make_prelude <make arguments>...
+make_prelude() {
   cd $NHCDIR/src/prelude
-  # Serial by default. PRELUDE_JOBS=N tries a parallel build (see README: -j1 was advised;
-  # parallel make may race on .hi interface files).
-  time make -j${PRELUDE_JOBS:-1} NHC98COMP=$NHCDIR/hugs-nhc
+  # ~770 small modules. The directories must go in order (later ones read
+  # earlier ones' .hi files), but inside one directory the modules can compile in parallel,
+  # except that the Makefiles list only some of the imports between them (enough for a serial
+  # build). So first add one dependency line per same-directory import, to imports.mk.
+  subdirs=`printf 'print-subdirs:\n\t@echo $(SUBDIRS)\n' | make -s -f Makefile -f - print-subdirs`
+  [ -n "$subdirs" ] || { echo "could not read SUBDIRS from the prelude Makefile"; exit 1; }
+  for d in $subdirs; do
+    # the filter keeps only modules of this directory (OBJS), so other imports add nothing
+    (cd $d && perl -e '
+      for $f (glob("*.hs"), glob("*.gc")) {
+        ($m = $f) =~ s/\.(hs|gc)$//;
+        open F, $f or die "$f: $!";
+        while (<F>) {
+          print "\${OBJDIR}/$m.\$O: \$(filter \${OBJDIR}/$1.\$O,\${OBJS})\n"
+            if /^\s*import\s+(?:qualified\s+)?([A-Z_][\w.]*)/;
+        }
+      }' > imports.mk) || exit 1
+    # Makefile.common's rule for .hi files another directory needs first (e.g. Char needs
+    # ../Numeric/ReadOct.hi) writes a throwaway object named tmp: give each job its own.
+    printf '%s\n\t%s\n\t%s\n' '${HIFILES}: ../${THISLIB}/%.${HISUFFIX} : %.hs' \
+      '$(HC) -c $(PART_FLAGS) -o tmp.$* $<' 'rm tmp.$*' >> $d/imports.mk
+  done
+  echo "imports.mk: `cat */imports.mk */*/imports.mk 2>/dev/null | wc -l` dependency lines in `echo $subdirs | wc -w` directories"
+  echo "make -j$JOBS inside each directory"
+  make -j1 MAKE="make -j$JOBS -f Makefile -f imports.mk" "$@"
+}
+
+stage_prelude() {
+  log "build the prelude with nhc98's compiler running under Hugs (one Hugs run per module)"
+  time make_prelude NHC98COMP=$NHCDIR/hugs-nhc
 }
 
 stage_hmake() {
@@ -220,6 +247,39 @@ stage_hmakerc() {
   $NHCDIR/script/hmake-config $LIB/hmakerc default $NHCDIR/script/nhc98
 }
 
+# hmake compiles one module at a time. Compile compiler98's modules first, in parallel, each with the
+# command hmake would run for it (the arguments before -c are given here), so that the make that
+# follows finds them all up to date and only links. The order comes from each module's imports.
+prebuild_compiler98() { # <compile command, up to -c>...
+  cd $NHCDIR/src/compiler98
+  local obj=$NHCDIR/build/$MACHINE/obj/compiler98 srcs
+  srcs=`printf 'print-srcs:\n\t@echo $(SRCS)\n' | make -s -f Makefile -f - print-srcs`
+  [ -n "$srcs" ] || { echo "could not read SRCS from compiler98/Makefile"; exit 1; }
+  # only what MainNhc98 imports, as hmake does (SRCS also lists modules the compiler does not use)
+  perl -e '
+    my ($obj, $cmd, @srcs) = @ARGV; my (%have, %deps, %seen, @mods);
+    $have{$_} = 1 for @srcs;
+    sub visit { my $s = shift; return if $seen{$s}++;
+      open F, $s or die "$s: $!"; my @d;
+      while (<F>) {
+        next unless /^\s*import\s+(?:qualified\s+)?([A-Z][\w.]*)/;
+        (my $f = $1) =~ s{\.}{/}g; $f .= ".hs"; push @d, $f if $have{$f};
+      }
+      close F; $deps{$s} = [@d]; visit($_) for @d; push @mods, $s }
+    visit("MainNhc98.hs");
+    my $o = sub { (my $x = shift) =~ s/\.hs$/.o/; "$obj/$x" };
+    print ".DELETE_ON_ERROR:\nall:", (map { " " . $o->($_) } @mods), "\n";
+    print $o->($_), ": $_", (map { " " . $o->($_) } @{$deps{$_}}), "\n\t$cmd -c -o \$\@ $_\n" for @mods;
+    open L, ">par.list"; print L "$_\n" for @mods; close L;' $obj "$*" $srcs > par.mk
+  for s in `cat par.list`; do mkdir -p `dirname $obj/$s`; done
+  echo "compiler98: `wc -l < par.list` modules, make -j$JOBS"
+  make -j$JOBS -f par.mk all
+  # under Hugs a failed compile can still exit 0: check every object and interface is there
+  for s in `cat par.list`; do
+    [ -s $obj/${s%.hs}.o ] && [ -s ${s%.hs}.hi ] || { echo "compiler98: no object or interface for $s"; exit 1; }
+  done
+}
+
 stage_compiler() {
   log "compile nhc98's compiler (compiler98) with itself interpreted by Hugs"
   cd $NHCDIR/src/compiler98
@@ -228,6 +288,9 @@ stage_compiler() {
   # hugs-nhc; wrap them in +RTS so the wrapper drops them.
   sed -e 's|^HMAKEFLAGS := -H16M -K2M +CTS -H16M -CTS .*$|HMAKEFLAGS := +RTS -H126M -K20M -RTS \\|' Makefile.orig > Makefile.new
   cat Makefile.new > Makefile && rm Makefile.new
+  # hmake's command for each module (its +RTS flags are its own: they do not reach nhc98)
+  ( export NHC98COMP=$NHCDIR/hugs-nhc
+    prebuild_compiler98 $NHCDIR/script/nhc98 -package containers -package filepath -package packedstring -package base ) || exit 1
   # Every module compiles; the final link fails until containers/filepath/packedstring exist.
   NHC98COMP=$NHCDIR/hugs-nhc make -j1 HC=$NHCDIR/script/nhc98 || log "link failed as expected: libraries come next"
 }
@@ -296,6 +359,10 @@ selfhost_round() {
   # sources newer. (nhc98comp itself must stay: it is the compiler that compiles the new one.)
   sleep 1
   find . -name '*.hs' -o -name '*.lhs' | xargs touch
+  # hmake's command for each module: the Makefile's flags, then HFLAGS
+  ( unset NHC98COMP || true; export HFLAGS="+RTS -H64M -K8M -RTS"
+    prebuild_compiler98 $NHCDIR/script/nhc98 +RTS -H16M -K2M -RTS +CTS -H16M -CTS \
+      -package containers -package filepath -package packedstring -package base +RTS -H64M -K8M -RTS ) || exit 1
   # native nhc98comp needs a bigger heap than its 400KB default
   env -u NHC98COMP HFLAGS="+RTS -H64M -K8M -RTS" make -j1 HC=$NHCDIR/script/nhc98 \
     HMAKE="$NHCDIR/script/hmake +RTS -H64M -K8M -RTS"   # hmake itself needs more than the default 400KB heap
@@ -360,7 +427,7 @@ stage_fullself() {
   rm -rf $OBJD/prelude; rm -f $LIB/Prelude.a
   # every .hi under src/prelude was written by the Hugs build, except Main.hi (hand-written, shipped)
   ( cd $NHCDIR && find src/prelude -name '*.hi' ! -path src/prelude/Main.hi -exec rm -f {} \; )
-  ( cd $NHCDIR/src/prelude && env -u NHC98COMP $NATIVE )
+  ( unset NHC98COMP || true; make_prelude MACHINE=$MACHINE HC=$NHCDIR/script/nhc98 ) || exit 1
   compare_objs Prelude $H/prelude $OBJD/prelude
 
   log "hmake"

@@ -16,6 +16,8 @@ use_gcc27() { PATH=/opt/gcc27bin:$PATH; export PATH; }
 export SRC=/usr/src
 export NHCDIR=$SRC/nhc98-1.22
 export MACHINE=x86_64-Linux
+# depbuild.pl and libbuild.pl compile this many modules at once (same output as one at a time)
+export JOBS=${JOBS:-`grep -c '^processor' /proc/cpuinfo`}
 SURVEY=$SRC/ghc-survey                # this repository's usr/src/ghc-survey
 W=$SRC/ghc302-build                   # everything we generate lives here
 T=$W/fptools/ghc                      # the unpacked 3.02 tree

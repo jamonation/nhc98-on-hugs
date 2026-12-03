@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 #
 # A Debian Woody (3.0, 2002) i386 root with this repo's scripts and the checked inputs in /usr/src,
-# ready to run the Hugs -> nhc98 -> GHC 3.02 -> GHC 4.02 bootstrap. See BOOTSTRAP.md.
+# ready to run the Hugs -> nhc98 -> Happy -> GHC 3.02 -> GHC 4.02 bootstrap. See BOOTSTRAP.md.
 #
 #   docker build -t nhc98-on-hugs .
-#   docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all     # about 90 minutes
+#   docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all     # about 50 minutes
 #
 # Needs an x86_64 Linux kernel that can run i386 binaries (Docker Desktop on an x86 Mac or PC
 # works; on ARM, emulation makes Hugs far too slow to be practical).
@@ -54,7 +54,7 @@ COPY --from=sources /stage/usr/src /usr/src
 WORKDIR /usr/src
 CMD ["/bin/bash"]
 
-# optional: run the whole bootstrap at build time (about 90 minutes)
+# optional: run the whole bootstrap at build time (about 50 minutes)
 FROM root AS built
 RUN bash /usr/src/bootstrap.sh all
 

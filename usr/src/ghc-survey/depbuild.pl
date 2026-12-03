@@ -18,6 +18,7 @@
 #        SHIMS   directory of extra modules (.hs) standing in for missing libraries
 #        HFLAGS  runtime flags for nhc98comp, e.g. "+RTS -H64M -K8M -RTS"
 use strict;
+use POSIX ();
 use File::Find;
 use Cwd qw(abs_path);
 
@@ -324,13 +325,35 @@ visit($_) for sort keys %file;
 # ---- compile --------------------------------------------------------------
 my (%status, %why, %missing);
 my $rts = ($ENV{HFLAGS} || '') . ' ' . (defined $ENV{PKGS} ? $ENV{PKGS} : '-package array');   # script/nhc98 wants +RTS .. -RTS as arguments
-open(R, ">$out/results.txt") or die;
-for my $m (@order) {
-    my @bad = grep { $file{$_} && (!$status{$_} || $status{$_} ne 'COMPILED') } sort keys %{$deps{$m}||{}};   # no status yet = import cycle
-    if (@bad) { $status{$m} = 'BLOCKED'; $why{$m} = "needs $bad[0]" . (@bad>1 ? " +".(@bad-1) : ""); print R "BLOCKED $m $why{$m}\n"; next }
-    if ($cppfail{$m}) { $status{$m} = 'CPP'; $why{$m} = $cppfail{$m}; print R "CPP $m $why{$m}\n"; next }
-    my $o = `cd $out/src && $nhc $rts -c -o $out/$m.o $incs $out/src/$m.hs 2>&1 | head -150`;
-    { mkdir "$out/errors"; if (open(E, ">$out/errors/$m.txt")) { print E $o; close E } }
+mkdir "$out/errors";
+# JOBS modules compile at once. The result is the same as one at a time in @order: a module waits
+# until every import before it in @order has its status, and an import after it in @order (an
+# import cycle) blocks it, as it did when that import simply had no status yet.
+my $jobs = $ENV{JOBS} || 1;
+my %pos; @pos{@order} = (0 .. $#order);
+my (%running, @todo); @todo = @order;
+$| = 1;
+while (@todo || %running) {
+    my @rest;
+    for my $m (@todo) {
+        my @d = grep { $file{$_} } keys %{$deps{$m}||{}};
+        if (keys(%running) >= $jobs || grep { $pos{$_} < $pos{$m} && !$status{$_} } @d) { push @rest, $m; next }
+        my @bad = grep { !$status{$_} || $status{$_} ne 'COMPILED' } sort @d;   # no status yet = import cycle
+        if (@bad) { $status{$m} = 'BLOCKED'; $why{$m} = "needs $bad[0]" . (@bad>1 ? " +".(@bad-1) : ""); next }
+        if ($cppfail{$m}) { $status{$m} = 'CPP'; $why{$m} = $cppfail{$m}; next }
+        my $pid = fork; die "fork: $!" unless defined $pid;
+        if (!$pid) {
+            my $o = `cd $out/src && $nhc $rts -c -o $out/$m.o $incs $out/src/$m.hs 2>&1 | head -150`;
+            if (open(E, ">$out/errors/$m.txt")) { print E $o; close E }
+            POSIX::_exit(0);
+        }
+        $running{$pid} = $m;
+    }
+    @todo = @rest;
+    next unless %running;
+    my $pid = waitpid(-1, 0);
+    my $m = delete $running{$pid}; next unless defined $m;
+    my $o = do { local $/; open(E, "$out/errors/$m.txt") ? <E> : '' }; $o = '' unless defined $o;
     $o =~ s/\\n\\nARGS ARE:[^\n]*//g; $o =~ s/\s+/ /g;
     if ($o !~ /\S/ || $o =~ /^\s*Warning[^:]*:[^=]*$/ && $o !~ /rror/) { $status{$m} = 'COMPILED'; $why{$m} = ''; }
     elsif ($o =~ /Errors when renaming/ && $o !~ /Can't open any of/) {
@@ -343,8 +366,9 @@ for my $m (@order) {
     elsif ($o =~ /ran out of heap/) { $status{$m} = 'HEAP'; $why{$m} = 'increase -H' }
     elsif ($o =~ /Can't find file|#error|preprocessor/) { $status{$m} = 'CPP'; $why{$m} = substr($o,0,140) }
     else { $status{$m} = 'OTHER'; $why{$m} = substr($o,0,160) }
-    print R "$status{$m} $m $why{$m}\n";
 }
+open(R, ">$out/results.txt") or die;
+print R "$status{$_} $_ $why{$_}\n" for @order;
 close R;
 
 # ---- report ---------------------------------------------------------------

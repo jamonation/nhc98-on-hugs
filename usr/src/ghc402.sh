@@ -3,19 +3,30 @@
 # Run after: ghc302.sh gcc27 unpack scrub tools parser glue cpphs hsc libs rts cstage install hello
 # Needs ghc-4.02-src.tar.gz (https://downloads.haskell.org/~ghc/4.02/, sha256 29e35491...cfd95) and
 # happy-1.6.tar.gz (git archive d6cc549 of https://github.com/haskell/happy, 1998-08-27) in /usr/src.
-# Usage: ghc402.sh <stage>...      unpack scrub config happy compiler rts libs hello
+# Usage: ghc402.sh <stage>...      unpack scrub config happy compiler rts libs hello selfhost
+#   selfhost   after hello: 4.02 rebuilds itself twice (stage 2, stage 3); the two must be identical
+# The tree, the compiler that builds it and the log directory can be changed (selfhost does this):
+#   GHC402_TREE (default /usr/src/ghc402-build), GHC402_HC (default the 3.02 driver), GHC402_LOG
 set -eu
 export SRC=/usr/src
-export PATH=/opt/gcc27bin:/usr/local/bin:$PATH
 W3=$SRC/ghc302-build/fptools/ghc          # the finished 3.02
-W=$SRC/ghc402-build/fptools               # the 4.02 tree
-LOG=$SRC/logs
+B=${GHC402_TREE:-$SRC/ghc402-build}       # the 4.02 build directory
+W=$B/fptools                              # its source tree
+HC=${GHC402_HC:-$W3/driver/ghc}           # the compiler that builds it
+LOG=${GHC402_LOG:-$SRC/logs}
+export PATH=$B/bin:/opt/gcc27bin:/usr/local/bin:$PATH   # $B/bin/ghc: see stage_config
+JOBS=${JOBS:-`grep -c '^processor' /proc/cpuinfo`}
 log() { echo "==> $*"; }
+# hscmax <driver>: the flag that lets the hsc behind <driver> take our large -H sizes. An hsc linked
+# with 4.02's runtime (every 4.02 hsc compiled by a 4.02, i.e. selfhost stages 2 and 3) refuses a heap
+# size (-H) above its maximum (-M, default 64M). The 3.02 hsc and the first 4.02 hsc (linked by 3.02)
+# have 3.02's runtime, which has no maximum and no -M.
+hscmax() { case $1 in $W3/driver/ghc|$SRC/ghc402-build/fptools/ghc/driver/ghc) ;; *) echo " -optCrts-M600m";; esac; }
 
 stage_unpack() {
   log "unpack GHC 4.02 and Happy 1.6"
-  [ -e $SRC/ghc402-build ] && { echo "$SRC/ghc402-build exists: rm -rf $SRC/ghc402-build first (a rerun must not mix old and new trees)"; exit 1; }
-  mkdir -p $SRC/ghc402-build && cd $SRC/ghc402-build && tar xzf $SRC/ghc-4.02-src.tar.gz
+  [ -e $B ] && { echo "$B exists: rm -rf $B first (a rerun must not mix old and new trees)"; exit 1; }
+  mkdir -p $B && cd $B && tar xzf $SRC/ghc-4.02-src.tar.gz
   mkdir -p $W/happy && cd $W/happy && tar xzf $SRC/happy-1.6.tar.gz && rm -f pax_global_header
 }
 
@@ -35,35 +46,50 @@ stage_scrub() {
 }
 
 stage_config() {
-  log "configure 4.02 for i386, with our 3.02 as the compiler"
+  log "configure 4.02 for i386, compiled by $HC"
   # gcc 2.95 looks for its cpp in its own lib dir; Woody ships it as /usr/bin/cpp-2.95
   [ -e /usr/lib/gcc-lib/i386-linux/2.95.4/cpp ] || ln -sf /usr/bin/cpp-2.95 /usr/lib/gcc-lib/i386-linux/2.95.4/cpp
   # config.guess asks uname -m; the kernel is x86_64 but the userland is i386
   printf '#!/bin/sh\ncase "$1" in -m|-p) echo i686;; *) exec /bin/uname "$@";; esac\n' > /usr/local/bin/uname
   chmod +x /usr/local/bin/uname
-  # the 4.02 Makefiles call plain `ghc`; -Rghc-timing needs rts statistics our nhc98-built hsc does not write
-  cat > /usr/local/bin/ghc <<W
+  # the 4.02 Makefiles call plain `ghc` (found in $B/bin, first on PATH); -Rghc-timing needs rts
+  # statistics our nhc98-built hsc does not write
+  mkdir -p $B/bin
+  cat > $B/bin/ghc <<W
 #!/bin/sh
 args=""
 for a in "\$@"; do case \$a in -Rghc-timing) ;; *) args="\$args \$a";; esac; done
-exec $W3/driver/ghc \$args
+exec $HC`hscmax $HC` \$args
 W
-  chmod +x /usr/local/bin/ghc
+  chmod +x $B/bin/ghc
   # configure insists on some Happy >= 1.4; the real one is built below
   [ -x /usr/local/bin/happy ] || { cp $SRC/ghc-survey/chain-0.29/happy-standin.sh /usr/local/bin/happy; chmod +x /usr/local/bin/happy; }
   cd $W
-  ./configure i386-unknown-linux --with-hc=$W3/driver/ghc > $SRC/logs/config402.log 2>&1
+  ./configure i386-unknown-linux --with-hc=$HC > $LOG/config402.log 2>&1
   perl -pi -e 's/ docs / /' ghc/Makefile
   # bison 1.35 wants ';' before '}' in grammar actions (byacc and bison 1.25 did not)
   perl -pi -e 's/(\{\s*\$\$\s*=\s*[^;{}]*?)\s*\}/$1; }/' ghc/compiler/parser/hsparser.y
+  # split-object libraries are archived in the order find lists the pieces, which is the file
+  # system's order and differs between trees; sort it, so a library's member order (and so the
+  # layout of every program linked with it) is the same in every build
+  perl -pi -e 's/-print \| xargs ar q/-print | LC_ALL=C sort | xargs ar q/' mk/target.mk
+  grep -n 'LC_ALL=C sort | xargs ar q' mk/target.mk > /dev/null || { echo "mk/target.mk: archive order not fixed"; exit 1; }
   # no profiling libraries, and enough heap for our unoptimised hsc
   printf 'GhcLibWays =\nGhcLibHcOpts = -O -split-objs -odir $*\n' > mk/build.mk
-  for f in ghc/lib/*/Makefile ghc/lib/Makefile; do perl -pi -e 's/-H\d+m/-H300m/g' $f; done
-  perl -pi -e 's/^(SRC_HC_OPTS \+= -recomp -cpp -fglasgow-exts -fvia-C -Rghc-timing \$\(GhcLibHcOpts\))/$1 -H300m/' ghc/lib/std/Makefile
+  # (the libraries are compiled by this tree's own hsc: hscmax of this tree's driver)
+  M=`hscmax $W/ghc/driver/ghc`
+  for f in ghc/lib/*/Makefile ghc/lib/Makefile; do perl -pi -e "s/-H\\d+m/-H300m$M/g" $f; done
+  perl -pi -e "s/^(SRC_HC_OPTS \\+= -recomp -cpp -fglasgow-exts -fvia-C -Rghc-timing \\\$\\(GhcLibHcOpts\\))/\$1 -H300m$M/" ghc/lib/std/Makefile
+  grep -n '^SRC_HC_OPTS += -recomp -cpp.*-H300m' ghc/lib/std/Makefile > /dev/null || { echo "ghc/lib/std/Makefile: heap option not set"; exit 1; }
 }
 
 stage_happy() {
   log "Happy 1.6, compiled by our 3.02 (4.02 does not ship ParseIface.hs; it needs Happy)"
+  # Not from the Parser.hs Happy ships (Happy 1.3 output): from the one our nhc98-built Happy
+  # generated from Parser.ly (happy.sh, which never uses the shipped file).
+  P=$SRC/happy-build/Parser.hs.1
+  [ -s $P ] || { echo "$P is missing: run happy.sh (bootstrap.sh happy) first"; exit 1; }
+  cp $P $W/happy/src/Parser.hs
   cd $W/happy
   make boot HC=$W3/driver/ghc HappyHcOpts= > $LOG/happy-boot.log 2>&1 || true
   make HC=$W3/driver/ghc HappyHcOpts= > $LOG/happy.log 2>&1
@@ -79,7 +105,7 @@ W
 }
 
 stage_compiler() {
-  log "the 4.02 compiler (hsc), compiled by our 3.02"
+  log "the 4.02 compiler (hsc), compiled by $HC"
   cd $W/glafp-utils && make boot all > $LOG/g402.log 2>&1
   cd $W/ghc
   for d in utils includes driver; do ( cd $d && make boot all ) > $LOG/${d}402.log 2>&1; done
@@ -88,12 +114,15 @@ stage_compiler() {
   # Our 3.02 hsc occasionally crashes on one module ("Trying to get tag from unevaluated node",
   # "Ix.Int.index: Index out of range"): seen in 4 of 18 full builds, never twice in a row on the
   # same module. make resumes where it stopped, so retry before giving up. (|| true: set -e.)
-  cd compiler && make -k all > $LOG/c402.log 2>&1 || true
+  # -j: make boot wrote the import dependencies (.depend), so modules compile in parallel. The one
+  # missing edge: parser/infix.c and syntax.c include bison's hsparser.tab.h, so make that first.
+  cd compiler && make parser/hsparser.tab.h > $LOG/c402.parser.log 2>&1
+  make -k -j$JOBS all > $LOG/c402.log 2>&1 || true
   n=1
   while [ ! -x hsc ] && [ $n -le 3 ]; do
     log "hsc missing after make (`grep -c 'Error [0-9]' $LOG/c402.log` failed module(s)); retry $n"
     grep -B3 'Error [0-9]' $LOG/c402.log | grep -v '^ghc -cpp' >> $LOG/c402.retries.log || true
-    make -k all > $LOG/c402.log 2>&1 || true
+    make -k -j$JOBS all > $LOG/c402.log 2>&1 || true
     n=$((n+1))
   done
   ls -l hsc
@@ -107,12 +136,12 @@ stage_rts() {
 stage_libs() {
   log "4.02 libraries, compiled by the 4.02 hsc (PosixTTY runs out of heap: not needed)"
   cd $W/ghc/lib && make -k all > $LOG/lib402.log 2>&1 || true
-  ( cd posix && make -k all HC_OPTS=-H300m > $LOG/libposix402.log 2>&1 ) || true
+  ( cd posix && make -k all HC_OPTS="-H300m`hscmax $W/ghc/driver/ghc`" > $LOG/libposix402.log 2>&1 ) || true
 }
 
 stage_hello() {
   log "a program through the 4.02 driver"
-  mkdir -p $SRC/ghc402-build/t && cd $SRC/ghc402-build/t
+  mkdir -p $B/t && cd $B/t
   cat > Main.hs <<'HS'
 module Main where
 import List (sort)
@@ -123,8 +152,45 @@ main = do
   print (sort [5,3,9,1,3 :: Int], [A, B 3])
   print (product [1..25 :: Integer], sum [1..100000 :: Int])
 HS
-  $W/ghc/driver/ghc -H100m -o hello4 Main.hs
+  $W/ghc/driver/ghc -H100m`hscmax $W/ghc/driver/ghc` -o hello4 Main.hs
   ./hello4 +RTS -K8m -RTS        # the default 1MB stack overflows on the lazy sum
+}
+
+stage_selfhost() {
+  # Stage 1 is the 4.02 built above (by 3.02). Stage 1 builds stage 2, stage 2 builds stage 3, each
+  # a fresh tree from the tarball with its own libraries. If 3.02 compiled stage 1 correctly, stages
+  # 2 and 3 are the same compiler compiled the same way: identical hsc, libraries and interfaces.
+  # Happy is not rebuilt: every stage generates ParseIface.hs with the same Happy (happy.sh).
+  local prev=$W/ghc/driver/ghc n
+  [ -x $prev ] || { echo "$prev is missing: run the 4.02 stages first"; exit 1; }
+  for n in 2 3; do
+    log "stage $n: GHC 4.02 compiled by $prev"
+    rm -rf $SRC/ghc402-stage$n && mkdir -p $LOG/ghc402-stage$n
+    GHC402_TREE=$SRC/ghc402-stage$n GHC402_HC=$prev GHC402_LOG=$LOG/ghc402-stage$n \
+      bash $SRC/ghc402.sh unpack scrub config compiler rts libs hello
+    prev=$SRC/ghc402-stage$n/fptools/ghc/driver/ghc
+  done
+  log "compare stage 2 and stage 3"
+  # gcc writes the name of GHC's temporary .c file (it has a process id) into each object as a
+  # local symbol: compare stripped hsc, and objects by contents and relocations (objdump, nm).
+  local s2=$SRC/ghc402-stage2/fptools/ghc s3=$SRC/ghc402-stage3/fptools/ghc d=$SRC/ghc402-stage3/compare
+  rm -rf $d && mkdir -p $d && cd $d
+  local bad=0 n2=0 a
+  strip -o hsc2 $s2/compiler/hsc && strip -o hsc3 $s3/compiler/hsc
+  if cmp hsc2 hsc3; then log "hsc: stage 2 = stage 3 (stripped, md5 `md5sum < hsc2 | cut -c1-32`)"
+  else echo "DIFFERS: hsc"; bad=$((bad+1)); fi
+  for a in `cd $s2 && find lib -name '*.a' | sort`; do
+    n2=$((n2+1))
+    for s in 2 3; do eval "t=\$s$s"
+      { objdump -s -r $t/$a | grep -v 'file format\|^In archive'; nm $t/$a; } > `echo $a | tr / _`.$s
+    done
+    cmp -s `echo $a | tr / _`.2 `echo $a | tr / _`.3 || { echo "DIFFERS: $a"; bad=$((bad+1)); }
+  done
+  ( cd $s2 && find lib -name '*.hi' | sort ) > hi.list
+  local nhi=`wc -l < hi.list | tr -d ' '`
+  while read f; do cmp -s $s2/$f $s3/$f || { echo "DIFFERS: $f"; bad=$((bad+1)); }; done < hi.list
+  [ $bad = 0 ] || { log "FAIL: stage 2 and stage 3 differ in $bad file(s)"; exit 1; }
+  log "FIXPOINT: stage 2 = stage 3: hsc, $n2 libraries, $nhi interface files"
 }
 
 for stage in "$@"; do "stage_$stage"; done
