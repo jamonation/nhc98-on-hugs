@@ -1,0 +1,8 @@
+#!/bin/sh
+# hsc2hs for the cross build (cross.sh). hsc2hs measures C structs and constants by compiling and
+# running a C program, and for x86-64 that program has to run on x86-64. hsc-cc and hsc-ld stand in
+# for gcc: a program not yet measured is queued (/usr/src/ghc622-x64/hsc/queue) and hsc2hs fails;
+# one measured on the target (hsc/out, by run-target.sh) is replayed as the program's output.
+H=/usr/src/ghc622-x64/hsc
+exec $H/hsc2hs-bin --template=$H/template-hsc.h --cc=/usr/src/x64/hsc-cc --ld=/usr/src/x64/hsc-ld \
+  --cflag=-D__GLASGOW_HASKELL__=602 -I/usr/src/ghc622-x64/ghc-6.2.2/ghc/includes "$@"

@@ -1,0 +1,24 @@
+# Debian etch (4.0, 2007) amd64 with gcc 3.4 and GMP 4.2.1 built from source: the x86-64 side of
+# the port (run.sh). gcc 3.4 compiles 6.2.2's C as it is; gcc 4.0 and later reject some of it.
+# GHC 6.2.2's own GMP (3.1.1) predates x86-64, so the RTS links this one (configure finds it in
+# /usr/local and sets HaveLibGmp=YES); 4.2.1 is the GMP etch itself shipped.
+#
+# Two things the host must allow:
+#   - etch's glibc calls the vsyscall page, which current kernels leave out unless booted with
+#     vsyscall=emulate (vm.sh makes a VM that is);
+#   - etch's tools close every file descriptor up to the limit, and Docker's limit is about a
+#     billion, so build and run with --ulimit nofile=1024:1024.
+#
+#   docker build --ulimit nofile=1024:1024 -t etch64 -f Dockerfile.etch .   (needs gmp-4.2.1.tar.gz here)
+FROM debian/eol:etch@sha256:9fb6015b4c3f348fdfae6f6e7b22e5bf6f64de9cdcd45ed4c388300c48a47453
+# archive.debian.org's etch signing keys have expired, hence --force-yes
+RUN apt-get update -qq 2>/dev/null; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --force-yes \
+      gcc-3.4 libc6-dev make perl m4 patch >/dev/null \
+ && ln -s gcc-3.4 /usr/bin/gcc && ln -s cpp-3.4 /usr/bin/cpp && gcc --version | head -1
+COPY gmp-4.2.1.tar.gz /tmp/
+RUN echo "44878583298e7405b90de21998b8eed2b0ca7281ac8abab6ee4f9e118bb530be  /tmp/gmp-4.2.1.tar.gz" | sha256sum -c \
+ && cd /tmp && tar xzf gmp-4.2.1.tar.gz && cd gmp-4.2.1 \
+ && ./configure --build=x86_64-unknown-linux-gnu --prefix=/usr/local --disable-shared >/dev/null \
+ && make -j8 >/dev/null && make -j8 check > /tmp/gmp-check.log && make install >/dev/null \
+ && grep -c '^All [0-9]* tests passed' /tmp/gmp-check.log && cd / && rm -rf /tmp/gmp-4.2.1*
+WORKDIR /work

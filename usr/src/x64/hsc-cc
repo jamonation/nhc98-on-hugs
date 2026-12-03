@@ -1,0 +1,19 @@
+#!/bin/sh
+# hsc2hs-cross's C compiler, called as: hsc-cc -c <flags> X_hsc_make.c -o X_hsc_make.o
+# The key is the program's full path; its output is replayed only if the program is unchanged.
+Q=/usr/src/ghc622-x64/hsc
+c=; o=; prev=
+for a do
+  case "$a" in *_hsc_make.c) c=$a;; esac
+  [ "$prev" = -o ] && o=$a
+  prev=$a
+done
+key=`echo "$PWD/$c" | sed 's,^/,,; s,/,_,g'`
+if [ -f $Q/out/$key.out ] && cmp -s "$c" $Q/out/$key.c; then
+  echo "$Q/out/$key.out" > "$o"; exit 0
+fi
+mkdir -p $Q/queue
+cp "$c" $Q/queue/$key.c
+{ echo "$PWD"; for a do echo "$a"; done; } > $Q/queue/$key.args
+echo "hsc2hs-cross: $PWD/$c queued for the target" >&2
+exit 1

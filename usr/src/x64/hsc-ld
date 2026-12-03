@@ -1,0 +1,10 @@
+#!/bin/sh
+# hsc2hs-cross's linker, called as: hsc-ld <flags> X_hsc_make.o -o X_hsc_make
+# The "program" prints what the same program printed on the target.
+o=; prev=; out=
+for a do
+  case "$a" in *_hsc_make.o) o=$a;; esac
+  [ "$prev" = -o ] && out=$a
+  prev=$a
+done
+printf '#!/bin/sh\ncat %s\n' `cat "$o"` > "$out" && chmod +x "$out"
