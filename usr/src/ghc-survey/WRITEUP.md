@@ -184,7 +184,10 @@ This is the step that made the rest of the history ordinary. Differences from 3.
   our 3.02 (without `-O`) and generate the file. It needs a large heap and stack (`-H200m -K64m`) because it is compiled
   without optimisation; the Makefile's `+RTS -K2m -H10m` crashes it.
 * **Happy's own parser.** Happy's grammar-file parser, `src/Parser.hs`, ships as Happy output (Happy 1.3 made 1.6's;
-  every release back to 0.8 in 1996 ships one), so building Happy from it would put a generated file in the chain.
+  every release from 0.8 in 1996 to 1.20 ships one, and so does 2.x), so building Happy from it would put a generated
+  file in the chain. (Upstream solved the same problem once: Happy 1.21.0, in 2021, shipped a hand-written
+  parser-combinator parser, `Parser/Oracle.hs`, to build a minimal Happy from source; 2.0 dropped it again for
+  checked-in generated code. 1.21 is too new for our compilers.)
   `happy.sh` (run between nhc98 and 3.02) avoids it. A hand-written recursive-descent parser for `Parser.ly`
   (`happy/Parser.lhs`: about 175 lines of Haskell 98 and a guide to checking it) builds happy0 with nhc98. It parses
   exactly like the shipped parser on 6066 variants of 14 grammar files, broken ones included (`happy/ParseCmp.hs`).
