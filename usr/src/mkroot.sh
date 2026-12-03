@@ -30,7 +30,8 @@ fi
 
 [ "$(id -u)" = 0 ] || { echo "run as root (debootstrap and chroot need it)"; exit 1; }
 [ -d "$SRCDIR" ] || { echo "$SRCDIR is not a directory: run fetch-sources.sh $SRCDIR first"; exit 1; }
-for f in ghc-3.02-src.tar.gz ghc-4.02-src.tar.gz happy-1.6.tar.gz gcc272.deb hugs98-plus-Sep2006.tar.gz nhc98src-1.22.tar.gz; do
+for f in ghc-3.02-src.tar.gz ghc-4.02-src.tar.gz happy-1.6.tar.gz gcc272.deb hugs98-plus-Sep2006.tar.gz nhc98src-1.22.tar.gz \
+         ghc-4.08.2-src.tar ghc-5.04.3-src.tar ghc-6.2.2-src.tar happy-1.13-src.tar.gz happy_1.14.orig.tar.gz; do
   [ -s "$SRCDIR/$f" ] || { echo "missing $SRCDIR/$f: run fetch-sources.sh $SRCDIR first"; exit 1; }
 done
 if [ -e "$ROOT/etc" ]; then echo "$ROOT already holds a root filesystem; use an empty ROOT"; exit 1; fi
@@ -51,7 +52,7 @@ debootstrap --arch=i386 --no-check-gpg woody "$ROOT" http://archive.debian.org/d
 echo 'deb http://archive.debian.org/debian woody main' > "$ROOT/etc/apt/sources.list"
 echo "== packages"
 chroot "$ROOT" apt-get update
-DEBIAN_FRONTEND=noninteractive chroot "$ROOT" apt-get -y install build-essential flex bison
+DEBIAN_FRONTEND=noninteractive chroot "$ROOT" apt-get -y install build-essential flex bison m4
 chroot "$ROOT" apt-get clean
 
 echo "== copy the committed scripts and the inputs into $ROOT/usr/src"
@@ -61,7 +62,9 @@ mkdir -p "$ROOT/usr/src"
 git -c safe.directory="$REPO" -C "$REPO" archive HEAD usr/src \
   | tar -x -C "$ROOT" --exclude=usr/src/nhc98-1.22 --exclude=usr/src/hugs98-plus-Sep2006
 cp "$SRCDIR"/ghc-3.02-src.tar.gz "$SRCDIR"/ghc-4.02-src.tar.gz "$SRCDIR"/happy-1.6.tar.gz \
-   "$SRCDIR"/gcc272.deb "$SRCDIR"/hugs98-plus-Sep2006.tar.gz "$SRCDIR"/nhc98src-1.22.tar.gz "$ROOT/usr/src/"
+   "$SRCDIR"/gcc272.deb "$SRCDIR"/hugs98-plus-Sep2006.tar.gz "$SRCDIR"/nhc98src-1.22.tar.gz \
+   "$SRCDIR"/ghc-4.08.2-src.tar "$SRCDIR"/ghc-5.04.3-src.tar "$SRCDIR"/ghc-6.2.2-src.tar \
+   "$SRCDIR"/happy-1.13-src.tar.gz "$SRCDIR"/happy_1.14.orig.tar.gz "$ROOT/usr/src/"
 tar -xzf "$SRCDIR/nhc98src-1.22.tar.gz" -C "$ROOT/usr/src" --no-same-owner
 tar -xzf "$SRCDIR/hugs98-plus-Sep2006.tar.gz" -C "$ROOT/usr/src" --no-same-owner
 

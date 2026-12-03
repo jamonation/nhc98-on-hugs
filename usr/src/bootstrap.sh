@@ -1,10 +1,15 @@
 #!/bin/bash
 # Resumable driver for the whole chain, run inside the Woody root as root.
-# Usage: bash bootstrap.sh nhc98|happy|ghc302|ghc402|all
-#   nhc98   Hugs -> nhc98 (build.sh)       then verify.sh nhc98
-#   happy   nhc98 -> Happy, from source only (happy.sh) then verify.sh happy
-#   ghc302  nhc98 -> GHC 3.02 (ghc302.sh)  then verify.sh ghc302
-#   ghc402  GHC 3.02 -> GHC 4.02, then 4.02 rebuilds itself twice (ghc402.sh) then verify.sh ghc402
+# Usage: bash bootstrap.sh nhc98|happy|ghc302|ghc402|ghc408|happy113|ghc504|happy114|ghc622|all
+#   nhc98    Hugs -> nhc98 (build.sh)       then verify.sh nhc98
+#   happy    nhc98 -> Happy, from source only (happy.sh) then verify.sh happy
+#   ghc302   nhc98 -> GHC 3.02 (ghc302.sh)  then verify.sh ghc302
+#   ghc402   GHC 3.02 -> GHC 4.02, then 4.02 rebuilds itself twice (ghc402.sh) then verify.sh ghc402
+#   ghc408   GHC 4.02 -> GHC 4.08.2, then 4.08.2 rebuilds itself (ghc408.sh), and so on:
+#   happy113 GHC 4.08.2 -> Happy 1.13 (happy1x.sh 1.13), its parser from our Happy 1.6
+#   ghc504   GHC 4.08.2 -> GHC 5.04.3, its parsers from our Happy 1.13 (ghc504.sh)
+#   happy114 GHC 5.04.3 -> Happy 1.14 (happy1x.sh 1.14), its parser from our Happy 1.13
+#   ghc622   GHC 5.04.3 -> GHC 6.2.2, its parsers from our Happy 1.14 (ghc622.sh)
 # Each stage S of script X logs to /usr/src/logs/X.S.log, and on success touches
 # /usr/src/stamps/X.S and appends "X S <seconds>" to /usr/src/logs/timings.
 # A stamped stage is skipped, so after fixing a failure just run the same command again.
@@ -16,17 +21,22 @@ NHC98_STAGES="scrub hugs runtime wrappers patches preprocess script prelude hmak
 HAPPY_STAGES="unpack fix seed boot self compare"
 GHC302_STAGES="gcc27 unpack scrub tools parser glue cpphs hsc libs rts cstage install hello"
 GHC402_STAGES="unpack scrub config happy compiler rts libs hello selfhost"
+GHC408_STAGES="unpack config build hello selfhost"
+HAPPYX_STAGES="unpack seed boot self compare install"
+GHC504_STAGES="unpack parsers config build hello selfhost"
+GHC622_STAGES="unpack parsers config build hello selfhost"
 PART=${1:-}
 case $PART in
-  nhc98|happy|ghc302|ghc402|all) ;;
-  *) echo "usage: bash bootstrap.sh nhc98|happy|ghc302|ghc402|all"; exit 2;;
+  nhc98|happy|ghc302|ghc402|ghc408|happy113|ghc504|happy114|ghc622|all) ;;
+  *) echo "usage: bash bootstrap.sh nhc98|happy|ghc302|ghc402|ghc408|happy113|ghc504|happy114|ghc622|all"; exit 2;;
 esac
 mkdir -p $LOGS $STAMPS
 cd $SRC
 
 check_inputs() {
   for f in ghc-3.02-src.tar.gz ghc-4.02-src.tar.gz happy-1.6.tar.gz gcc272.deb \
-           hugs98-plus-Sep2006.tar.gz nhc98src-1.22.tar.gz; do
+           hugs98-plus-Sep2006.tar.gz nhc98src-1.22.tar.gz ghc-4.08.2-src.tar ghc-5.04.3-src.tar \
+           ghc-6.2.2-src.tar happy-1.13-src.tar.gz happy_1.14.orig.tar.gz; do
     [ -s $SRC/$f ] || { echo "missing input $SRC/$f (run fetch-sources.sh on the host, then mkroot.sh)"; exit 1; }
   done
   # MD5SUMS has no line for happy-1.6.tar.gz (it is built from a pinned git tree)
@@ -70,10 +80,20 @@ case $PART in
   happy)  run_part happy happy "$HAPPY_STAGES";;
   ghc302) run_part ghc302 ghc302 "$GHC302_STAGES";;
   ghc402) run_part ghc402 ghc402 "$GHC402_STAGES";;
+  ghc408) run_part ghc408 ghc408 "$GHC408_STAGES";;
+  happy113) run_part happy113 happy113 "$HAPPYX_STAGES";;
+  ghc504) run_part ghc504 ghc504 "$GHC504_STAGES";;
+  happy114) run_part happy114 happy114 "$HAPPYX_STAGES";;
+  ghc622) run_part ghc622 ghc622 "$GHC622_STAGES";;
   all)
     run_part nhc98 build "$NHC98_STAGES"
     run_part happy happy "$HAPPY_STAGES"
     run_part ghc302 ghc302 "$GHC302_STAGES"
-    run_part ghc402 ghc402 "$GHC402_STAGES";;
+    run_part ghc402 ghc402 "$GHC402_STAGES"
+    run_part ghc408 ghc408 "$GHC408_STAGES"
+    run_part happy113 happy113 "$HAPPYX_STAGES"
+    run_part ghc504 ghc504 "$GHC504_STAGES"
+    run_part happy114 happy114 "$HAPPYX_STAGES"
+    run_part ghc622 ghc622 "$GHC622_STAGES";;
 esac
 echo "timings (script stage seconds): $LOGS/timings"
