@@ -17,7 +17,8 @@ resurrecting a 1996 compiler on a 1997 Linux, and the bug turned out to be somew
 > - Part 2: [Compiling GHC 3.02 with nhc98](../bootstrapping-haskell-2-ghc-302/)
 > - Part 3: **The bug was in the other compiler** (this post)
 > - Part 4: [Up to GHC 4.02](../bootstrapping-haskell-4-ghc-402/)
-> - Part 5: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-5-trust-and-rerun/)
+> - Part 5: [From GHC 4.02 to 6.2.2](../bootstrapping-haskell-5-ghc-622/)
+> - Part 6: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-6-trust-and-rerun/)
 
 
 ## Wrong, not broken

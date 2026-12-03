@@ -16,8 +16,7 @@ cross.sh: GHC 6.2.2 -> C for x86-64     <------  target-x86_64.tar
 ```
 
 `run.sh` does all of it from the Docker host, given the Woody container that ran
-`bootstrap.sh` through `ghc622`. On 8 cores the cross build, hc-build and three self-rebuilds take
-34 minutes, after a few minutes making the etch image.
+`bootstrap.sh` through `ghc622`.
 
 ## What it needs
 
@@ -53,8 +52,9 @@ casts-as-lvalues rewritten.
 
 ## The fixed point
 
-Tree 3 (built by tree 2's compiler) and tree 4 (built by tree 3's) are identical: both compiler
+Tree 3 (built by tree 2's compiler) and tree 4 (built by tree 3's) match: both compiler
 stages, the 13 libraries, and all 661 interface files. The debug RTS is compared without its
 DWARF sections, because gcc 3.4's debug info depends on the directory it ran in. In some runs an
-interface file or two differs in bytes while `--show-iface` prints the same for both
-(`Data/Bits.hi` and `GHC/Word.hi` in the clean run); `selfhost.sh` lists these separately.
+interface file or two differs in bytes while `--show-iface` prints the same for both (`Data/Bits.hi`
+and `GHC/Word.hi` in the clean run): GHC writes a big `Integer` constant by copying GMP's whole
+array, uninitialised bytes included, as on i386. `selfhost.sh` lists these separately.

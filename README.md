@@ -1,12 +1,15 @@
 # hugs + nhc98 bootstrapping
 
-> **The full chain to GHC 4.02 (Hugs, then nhc98, then GHC 3.02, then GHC 4.02) is in [BOOTSTRAP.md](BOOTSTRAP.md):**
-> copy-and-paste commands, with scripts for each stage. With Docker on an x86_64 host, the whole chain is:
+> **The full chain to GHC 6.2.2 (Hugs, then nhc98, then GHC 3.02, 4.02, 4.08.2, 5.04.3 and 6.2.2, with no GHC binary
+> anywhere) is in [BOOTSTRAP.md](BOOTSTRAP.md):** copy-and-paste commands, with scripts for each stage. The story of
+> how it was done is in [WRITEUP.md](usr/src/ghc-survey/WRITEUP.md). With Docker on an x86_64 host, the whole chain is:
 >
 > ```
 > docker build -t nhc98-on-hugs .
 > docker run -it --name woody nhc98-on-hugs bash bootstrap.sh all
 > ```
+>
+> [usr/src/x64](usr/src/x64/README.md) carries the i386 6.2.2 to x86-64 and rebuilds it there to a fixed point.
 >
 > The text below is the original Hugs-to-nhc98 recipe.
 

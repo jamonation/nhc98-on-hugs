@@ -18,7 +18,8 @@ since the 1990s.
 > - Part 2: [Compiling GHC 3.02 with nhc98](../bootstrapping-haskell-2-ghc-302/)
 > - Part 3: [The bug was in the other compiler](../bootstrapping-haskell-3-the-where-bug/)
 > - Part 4: **Up to GHC 4.02** (this post)
-> - Part 5: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-5-trust-and-rerun/)
+> - Part 5: [From GHC 4.02 to 6.2.2](../bootstrapping-haskell-5-ghc-622/)
+> - Part 6: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-6-trust-and-rerun/)
 
 
 ## The rest of GHC 3.02
@@ -87,7 +88,7 @@ though everything here is 32-bit. A three-line `uname` wrapper says `i686` inste
 **A stricter bison.** Woody's bison 1.35 wants a `;` before some `}` in GHC's grammar, where the `byacc` it was
 written for didn't care. That's a one-line Perl fix.
 
-**Memory.** Our GHC 3.02 can't optimise yet (more on that in part 5), so the GHC 4.02 it produces is unoptimised
+**Memory.** Our GHC 3.02 can't optimise yet (more on that in part 6), so the GHC 4.02 it produces is unoptimised
 too, slow and hungry. It needs a 300 MB heap to compile its own libraries. That was a lot in 1999. Today it's
 nothing.
 
@@ -368,6 +369,7 @@ three lines from the top of this post.
 
 ## Next
 
-That's the chain: Hugs to nhc98 to GHC 3.02 to GHC 4.02, with no GHC binary anywhere. In
-[part 5](../bootstrapping-haskell-5-trust-and-rerun/) I'm honest about what it *does* trust, explain how to run the
-whole thing yourself, and list what comes next.
+That's Hugs to nhc98 to GHC 3.02 to GHC 4.02, with no GHC binary anywhere, and from here on each GHC can build the
+next. [Part 5](../bootstrapping-haskell-5-ghc-622/) climbs from 4.02 to GHC 6.2.2, and
+[part 6](../bootstrapping-haskell-6-trust-and-rerun/) is honest about what the chain *does* trust, explains how to run
+the whole thing yourself, and lists what comes next.

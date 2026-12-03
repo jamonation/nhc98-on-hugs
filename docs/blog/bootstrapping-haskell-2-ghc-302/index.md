@@ -17,7 +17,8 @@ that GHC was written for GHC, not for anybody else.
 > - Part 2: **Compiling GHC 3.02 with nhc98** (this post)
 > - Part 3: [The bug was in the other compiler](../bootstrapping-haskell-3-the-where-bug/)
 > - Part 4: [Up to GHC 4.02](../bootstrapping-haskell-4-ghc-402/)
-> - Part 5: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-5-trust-and-rerun/)
+> - Part 5: [From GHC 4.02 to 6.2.2](../bootstrapping-haskell-5-ghc-622/)
+> - Part 6: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-6-trust-and-rerun/)
 
 
 ## Which GHC?

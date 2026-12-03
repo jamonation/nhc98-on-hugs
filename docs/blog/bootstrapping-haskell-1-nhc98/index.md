@@ -9,7 +9,7 @@ GHC, the Glasgow Haskell Compiler, is written in Haskell. To build GHC you need 
 needed an older one, and so on, back to a binary somebody compiled in the 1990s that everyone has trusted ever
 since. In 2017 Ricardo Wurmus (rekado) asked whether that chain could be broken: start from a Haskell system that
 *isn't* written in Haskell, and climb up to GHC without ever downloading a GHC binary. This series is about
-doing it, from the Hugs interpreter to a working GHC 4.02.
+doing it, from the Hugs interpreter to a working GHC 6.2.2.
 
 <!--more-->
 
@@ -19,7 +19,8 @@ doing it, from the Hugs interpreter to a working GHC 4.02.
 > - Part 2: [Compiling GHC 3.02 with nhc98](../bootstrapping-haskell-2-ghc-302/)
 > - Part 3: [The bug was in the other compiler](../bootstrapping-haskell-3-the-where-bug/)
 > - Part 4: [Up to GHC 4.02](../bootstrapping-haskell-4-ghc-402/)
-> - Part 5: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-5-trust-and-rerun/)
+> - Part 5: [From GHC 4.02 to 6.2.2](../bootstrapping-haskell-5-ghc-622/)
+> - Part 6: [How far to trust it, and how to run it yourself](../bootstrapping-haskell-6-trust-and-rerun/)
 
 Here is where the series ends up:
 
@@ -33,7 +34,7 @@ Hello from GHC 4.02, built by GHC 3.02, built by nhc98
 That GHC has no GHC binary anywhere in its ancestry. And here is the whole route, which the rest of the series
 walks through one box at a time:
 
-![The bootstrap chain: Hugs interprets nhc98, which compiles itself, then GHC 3.02, which builds Happy and GHC 4.02. A reference chain from the GHC 0.29 binary is used only for comparison. Debian Woody's binaries sit underneath everything.](chain.svg)
+![The bootstrap chain: Hugs interprets nhc98, which compiles itself, then GHC 3.02, which builds Happy and GHC 4.02; then GHC 4.08.2, 5.04.3 and 6.2.2, each built by the one before with a Happy built from source, and each rebuilding itself until two builds are identical. A reference chain from the GHC 0.29 binary is used only for comparison. Debian Woody's binaries sit underneath everything.](chain.svg)
 
 This first part covers the top three boxes: getting from Hugs to an nhc98 that can compile itself.
 
@@ -91,7 +92,7 @@ no `array+=(x)`. I found each of those the usual way. Every script in this proje
 for exactly these things.
 
 The [repository](https://github.com/jamonation/nhc98-on-hugs) holds the original Hugs and nhc98 source trees,
-patches, and scripts for every step in this series. [Part 5](../bootstrapping-haskell-5-trust-and-rerun/) has the
+patches, and scripts for every step in this series. [Part 6](../bootstrapping-haskell-6-trust-and-rerun/) has the
 copy-and-paste version.
 
 
